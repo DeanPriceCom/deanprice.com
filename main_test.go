@@ -1505,8 +1505,8 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to read index.html: %v", err)
 	}
-	if !strings.Contains(string(indexBytes), `href="/papers/wasm-keystream-obfuscation/"`) {
-		t.Errorf("index.html missing crawlable link to /papers/wasm-keystream-obfuscation/")
+	if !strings.Contains(string(indexBytes), `href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/"`) {
+		t.Errorf("index.html missing canonical crawlable link to https://www.deanprice.com/papers/wasm-keystream-obfuscation/")
 	}
 
 	robotsBytes, err := os.ReadFile("robots.txt")
