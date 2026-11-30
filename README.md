@@ -39,7 +39,7 @@ A deliberately over-engineered personal identity card and systems sandbox. Engin
 ### 3. Edge-Driven Regional Localisation
 * Cloudflare Pages Middleware (`functions/_middleware.js`) dynamically injects a `<meta name="cf-country">` tag at the CDN edge using streaming `HTMLRewriter`.
 * Automatically selects regional dialling numbers with zero UI dropdowns, international dial code confusion, or client-side network waterfalls.
-* Cloudflare Pages `_routes.json` restricts Edge Functions execution strictly to HTML document routes (`/`, `/index.html`), dynamic `/robots.txt`, and the `/api/report` telemetry endpoint, serving all static assets and the Go vanity module handshake (`/wasm-contact-cipher`) directly from the global CDN at 0ms Worker cost.
+* Cloudflare Pages `_routes.json` restricts Edge Functions execution strictly to HTML document routes (`/`, `/index.html`), dynamic `/robots.txt`, and the `/api/report` telemetry endpoint, serving all static assets, the Go vanity module handshake (`/wasm-contact-cipher`), and static technical papers (`/papers/*`) directly from the global CDN at 0ms Worker cost.
 
 ### 4. Sub-2ms Synchronous DOM Hydration & Static Honeypots
 * Automated web crawlers and scrapers that parse static HTML are diverted to public honeypot decoy addresses embedded in the raw markup.

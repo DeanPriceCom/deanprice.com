@@ -1280,11 +1280,14 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
   assert.equal(putCalls[0].key, "/");
   assert.ok(waitUntilCalledSync, "Expected event.waitUntil to be registered before respondWith settled");
 
-  // Navigate to Cloudflare platform & Go vanity routes -> must bypass Service Worker completely (respondWith not called)
+  // Navigate to Cloudflare platform, Go vanity, & static paper routes -> must bypass Service Worker completely (respondWith not called)
   for (const bypassURL of [
     "https://www.deanprice.com/cdn-cgi/speculation",
     "https://www.deanprice.com/wasm-contact-cipher?go-get=1",
-    "https://www.deanprice.com/wasm-contact-cipher/examples/wasm?go-get=1"
+    "https://www.deanprice.com/wasm-contact-cipher/examples/wasm?go-get=1",
+    "https://www.deanprice.com/papers",
+    "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+    "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"
   ]) {
     let intercepted = false;
     listeners.fetch({

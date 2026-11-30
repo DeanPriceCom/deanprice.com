@@ -266,25 +266,8 @@ func TestResolveLastmod_ShallowAndAirGapped(t *testing.T) {
 }
 
 func TestStampSitemap(t *testing.T) {
-	tpl := []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url>\n    <loc>https://www.deanprice.com/</loc>\n    <lastmod>LASTMOD_PLACEHOLDER</lastmod>\n  </url>\n</urlset>\n")
+	tpl := []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url>\n    <loc>https://www.deanprice.com/</loc>\n    <lastmod>LASTMOD_PLACEHOLDER</lastmod>\n  </url>\n  <url>\n    <loc>https://www.deanprice.com/papers/wasm-keystream-obfuscation/</loc>\n  </url>\n</urlset>\n")
 
-	// 1. ok=true substitutes valid date
-	stamped, err := stampSitemap(tpl, "2026-11-06", true, true)
-	if err != nil {
-		t.Fatalf("stampSitemap(ok=true) unexpected error: %v", err)
-	}
-	if !strings.Contains(string(stamped), "<lastmod>2026-11-06</lastmod>") || strings.Contains(string(stamped), lastmodPlaceholder) {
-		t.Errorf("unexpected stamped output:\n%s", string(stamped))
-	}
-
-	// 2. ok=false, strict=false omits <lastmod> cleanly and remains valid XML
-	omitted, err := stampSitemap(tpl, "", false, false)
-	if err != nil {
-		t.Fatalf("stampSitemap(ok=false, strict=false) unexpected error: %v", err)
-	}
-	if strings.Contains(string(omitted), "lastmod") || strings.Contains(string(omitted), lastmodPlaceholder) {
-		t.Errorf("expected <lastmod> line to be omitted, got:\n%s", string(omitted))
-	}
 	var parsed struct {
 		XMLName xml.Name `xml:"urlset"`
 		URLs    []struct {
@@ -292,10 +275,45 @@ func TestStampSitemap(t *testing.T) {
 			LastMod string `xml:"lastmod"`
 		} `xml:"url"`
 	}
+
+	// 1. ok=true substitutes valid date and preserves secondary paper URL
+	stamped, err := stampSitemap(tpl, "2026-11-06", true, true)
+	if err != nil {
+		t.Fatalf("stampSitemap(ok=true) unexpected error: %v", err)
+	}
+	if !strings.Contains(string(stamped), "<lastmod>2026-11-06</lastmod>") || strings.Contains(string(stamped), lastmodPlaceholder) {
+		t.Errorf("unexpected stamped output:\n%s", string(stamped))
+	}
+	if err := xml.Unmarshal(stamped, &parsed); err != nil {
+		t.Fatalf("stamped sitemap is not valid XML: %v", err)
+	}
+	if len(parsed.URLs) != 2 ||
+		parsed.URLs[0].Loc != "https://www.deanprice.com/" || parsed.URLs[0].LastMod != "2026-11-06" ||
+		parsed.URLs[1].Loc != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/" || parsed.URLs[1].LastMod != "" {
+		t.Errorf("unexpected parsed URLs after stamping: %+v", parsed.URLs)
+	}
+
+	// 2. ok=false, strict=false omits <lastmod> cleanly and keeps both URLs valid XML
+	omitted, err := stampSitemap(tpl, "", false, false)
+	if err != nil {
+		t.Fatalf("stampSitemap(ok=false, strict=false) unexpected error: %v", err)
+	}
+	if strings.Contains(string(omitted), "lastmod") || strings.Contains(string(omitted), lastmodPlaceholder) {
+		t.Errorf("expected <lastmod> line to be omitted, got:\n%s", string(omitted))
+	}
+	parsed = struct {
+		XMLName xml.Name `xml:"urlset"`
+		URLs    []struct {
+			Loc     string `xml:"loc"`
+			LastMod string `xml:"lastmod"`
+		} `xml:"url"`
+	}{}
 	if err := xml.Unmarshal(omitted, &parsed); err != nil {
 		t.Fatalf("omitted sitemap is not valid XML: %v", err)
 	}
-	if len(parsed.URLs) != 1 || parsed.URLs[0].Loc != "https://www.deanprice.com/" || parsed.URLs[0].LastMod != "" {
+	if len(parsed.URLs) != 2 ||
+		parsed.URLs[0].Loc != "https://www.deanprice.com/" || parsed.URLs[0].LastMod != "" ||
+		parsed.URLs[1].Loc != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/" || parsed.URLs[1].LastMod != "" {
 		t.Errorf("unexpected parsed URLs after omitting lastmod: %+v", parsed.URLs)
 	}
 
@@ -315,5 +333,27 @@ func TestStampSitemap(t *testing.T) {
 	// 5. Malformed date returns error
 	if _, err := stampSitemap(tpl, "not-a-date", true, false); err == nil {
 		t.Errorf("expected error for malformed date")
+	}
+}
+
+func TestCopyFileCreatesNestedDirectories(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "source.bin")
+	want := []byte("%PDF-1.4\x00nested-copy-test\n")
+	if err := os.WriteFile(src, want, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := filepath.Join(tmp, "dist", "papers", "wasm-keystream-obfuscation", "paper.pdf")
+	if err := copyFile(src, dst); err != nil {
+		t.Fatalf("copyFile nested destination failed: %v", err)
+	}
+
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("failed reading copied file: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("copied bytes mismatch: got %q, want %q", got, want)
 	}
 }
