@@ -1406,11 +1406,16 @@ func TestVanityImportIntegrity(t *testing.T) {
 	if sitemapDoc.XMLName.Space != "http://www.sitemaps.org/schemas/sitemap/0.9" {
 		t.Errorf("sitemap.xml namespace = %q, want %q", sitemapDoc.XMLName.Space, "http://www.sitemaps.org/schemas/sitemap/0.9")
 	}
-	if len(sitemapDoc.URLs) != 1 || sitemapDoc.URLs[0].Loc != "https://www.deanprice.com/" {
-		t.Fatalf("sitemap.xml URLs = %+v, want single https://www.deanprice.com/ entry", sitemapDoc.URLs)
+	if len(sitemapDoc.URLs) != 2 ||
+		sitemapDoc.URLs[0].Loc != "https://www.deanprice.com/" ||
+		sitemapDoc.URLs[1].Loc != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/" {
+		t.Fatalf("sitemap.xml URLs = %+v, want root and technical note paper entries", sitemapDoc.URLs)
 	}
 	if sitemapDoc.URLs[0].LastMod != "LASTMOD_PLACEHOLDER" {
-		t.Errorf("sitemap.xml <lastmod> = %q, want build-time template token %q", sitemapDoc.URLs[0].LastMod, "LASTMOD_PLACEHOLDER")
+		t.Errorf("sitemap.xml root <lastmod> = %q, want build-time template token %q", sitemapDoc.URLs[0].LastMod, "LASTMOD_PLACEHOLDER")
+	}
+	if sitemapDoc.URLs[1].LastMod != "" {
+		t.Errorf("sitemap.xml paper <lastmod> = %q, want omitted (no literal dates committed)", sitemapDoc.URLs[1].LastMod)
 	}
 
 	// Verify SoftwareSourceCode node exists in index.html JSON-LD @graph with Concept DOI and pkg.go.dev sameAs
@@ -1426,5 +1431,97 @@ func TestVanityImportIntegrity(t *testing.T) {
 		!strings.Contains(htmlStr, `"https://pkg.go.dev/deanprice.com/wasm-contact-cipher"`) ||
 		!strings.Contains(htmlStr, `"https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"`) {
 		t.Errorf("index.html JSON-LD @graph missing expected SoftwareSourceCode node, Concept DOI, pkg.go.dev, or Software Heritage sameAs")
+	}
+}
+
+func TestTechnicalNotePaperIntegrity(t *testing.T) {
+	paperHTMLPath := "papers/wasm-keystream-obfuscation/index.html"
+	paperPDFPath := "papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"
+
+	paperBytes, err := os.ReadFile(paperHTMLPath)
+	if err != nil {
+		t.Fatalf("Failed to read %s: %v", paperHTMLPath, err)
+	}
+	paperStr := string(paperBytes)
+
+	requiredTags := []string{
+		`<link rel="canonical" href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/">`,
+		`<meta name="citation_title"`,
+		`Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries`,
+		`<meta name="citation_author" content="Price, Dean">`,
+		`<meta name="citation_publication_date" content="2026/11/27">`,
+		`<meta name="citation_doi" content="10.5281/zenodo.24431839">`,
+		`<meta name="citation_pdf_url"`,
+		`https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf`,
+		`href="/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"`,
+	}
+	for _, tok := range requiredTags {
+		if !strings.Contains(paperStr, tok) {
+			t.Errorf("%s missing expected Google Scholar / canonical markup: %s", paperHTMLPath, tok)
+		}
+	}
+
+	// Ensure zero executable scripts (only application/ld+json) so global CSP remains intact
+	reExecScript := regexp.MustCompile(`(?i)<script(?:\s+[^>]*)?>`)
+	for _, tag := range reExecScript.FindAllString(paperStr, -1) {
+		if !strings.Contains(strings.ToLower(tag), `application/ld+json`) {
+			t.Errorf("%s must not include executable script tag %q under global CSP", paperHTMLPath, tag)
+		}
+	}
+
+	// Validate JSON-LD syntax
+	ldStart := strings.Index(paperStr, `<script type="application/ld+json">`)
+	if ldStart == -1 {
+		t.Fatalf("%s missing JSON-LD block", paperHTMLPath)
+	}
+	ldStart += len(`<script type="application/ld+json">`)
+	ldEnd := strings.Index(paperStr[ldStart:], "</script>")
+	if ldEnd == -1 {
+		t.Fatalf("%s missing closing </script> for JSON-LD", paperHTMLPath)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(paperStr[ldStart:ldStart+ldEnd])), &parsed); err != nil {
+		t.Errorf("Invalid JSON-LD in %s: %v", paperHTMLPath, err)
+	}
+
+	// Ensure zero honeypot/decoy contact strings appear on the scholarly paper page
+	for _, forbidden := range []string{"mailboxdp-hello@yahoo.com", "+447377056455"} {
+		if strings.Contains(paperStr, forbidden) {
+			t.Errorf("%s must not contain honeypot contact string %q", paperHTMLPath, forbidden)
+		}
+	}
+
+	// Verify PDF exists and starts with PDF magic header
+	pdfBytes, err := os.ReadFile(paperPDFPath)
+	if err != nil {
+		t.Fatalf("Failed to read %s: %v", paperPDFPath, err)
+	}
+	if len(pdfBytes) < 1024 || !strings.HasPrefix(string(pdfBytes[:5]), "%PDF-") {
+		t.Errorf("%s is missing valid %%PDF- header (size=%d)", paperPDFPath, len(pdfBytes))
+	}
+
+	// Verify crawlable link from index.html, robots.txt Allow rules, and SW bypass
+	indexBytes, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatalf("Failed to read index.html: %v", err)
+	}
+	if !strings.Contains(string(indexBytes), `href="/papers/wasm-keystream-obfuscation/"`) {
+		t.Errorf("index.html missing crawlable link to /papers/wasm-keystream-obfuscation/")
+	}
+
+	robotsBytes, err := os.ReadFile("robots.txt")
+	if err != nil {
+		t.Fatalf("Failed to read robots.txt: %v", err)
+	}
+	if strings.Count(string(robotsBytes), "Allow: /papers/") < 2 {
+		t.Errorf("robots.txt must allow /papers/ in both VIP and catch-all sections")
+	}
+
+	swBytes, err := os.ReadFile("sw.js")
+	if err != nil {
+		t.Fatalf("Failed to read sw.js: %v", err)
+	}
+	if !strings.Contains(string(swBytes), `url.pathname.startsWith('/papers/')`) {
+		t.Errorf("sw.js must bypass /papers/ so Cloudflare CDN serves static papers natively")
 	}
 }

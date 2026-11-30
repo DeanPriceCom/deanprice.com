@@ -359,10 +359,55 @@ func TestNewDevHandler_SitemapXML(t *testing.T) {
 	if err := xml.Unmarshal(w.Body.Bytes(), &parsed); err != nil {
 		t.Fatalf("failed to parse /sitemap.xml response as XML: %v", err)
 	}
-	if len(parsed.URLs) != 1 || parsed.URLs[0].Loc != "https://www.deanprice.com/" {
+	if len(parsed.URLs) != 2 ||
+		parsed.URLs[0].Loc != "https://www.deanprice.com/" ||
+		parsed.URLs[1].Loc != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/" {
 		t.Fatalf("unexpected URLs in /sitemap.xml: %+v", parsed.URLs)
 	}
 	if _, err := time.Parse("2006-01-02", parsed.URLs[0].LastMod); err != nil {
-		t.Errorf("expected valid YYYY-MM-DD <lastmod>, got %q: %v", parsed.URLs[0].LastMod, err)
+		t.Errorf("expected valid YYYY-MM-DD <lastmod> for root, got %q: %v", parsed.URLs[0].LastMod, err)
+	}
+	if parsed.URLs[1].LastMod != "" {
+		t.Errorf("expected paper <lastmod> to be omitted, got %q", parsed.URLs[1].LastMod)
+	}
+}
+
+func TestNewDevHandler_Papers(t *testing.T) {
+	handler := newDevHandler()
+
+	// 1. Abstract HTML page at /papers/wasm-keystream-obfuscation/
+	reqHTML := httptest.NewRequest(http.MethodGet, "http://localhost:8080/papers/wasm-keystream-obfuscation/", nil)
+	wHTML := httptest.NewRecorder()
+	handler.ServeHTTP(wHTML, reqHTML)
+	if wHTML.Code != http.StatusOK {
+		t.Fatalf("expected 200 for paper HTML page, got %d", wHTML.Code)
+	}
+	if ct := wHTML.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Errorf("expected text/html for paper page, got %q", ct)
+	}
+	if !strings.Contains(wHTML.Body.String(), `name="citation_pdf_url"`) {
+		t.Errorf("expected Google Scholar citation_pdf_url meta tag in paper HTML")
+	}
+
+	// 2. Direct PDF at /papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf
+	reqPDF := httptest.NewRequest(http.MethodGet, "http://localhost:8080/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf", nil)
+	wPDF := httptest.NewRecorder()
+	handler.ServeHTTP(wPDF, reqPDF)
+	if wPDF.Code != http.StatusOK {
+		t.Fatalf("expected 200 for paper PDF, got %d", wPDF.Code)
+	}
+	if ct := wPDF.Header().Get("Content-Type"); !strings.Contains(ct, "application/pdf") {
+		t.Errorf("expected application/pdf for paper PDF, got %q", ct)
+	}
+	if !strings.HasPrefix(wPDF.Body.String(), "%PDF-") {
+		t.Errorf("expected valid %%PDF- payload")
+	}
+
+	// 3. Bare /papers/ directory without index.html still returns 404
+	reqDir := httptest.NewRequest(http.MethodGet, "http://localhost:8080/papers/", nil)
+	wDir := httptest.NewRecorder()
+	handler.ServeHTTP(wDir, reqDir)
+	if wDir.Code != http.StatusNotFound {
+		t.Errorf("expected 404 for bare /papers/ directory, got %d", wDir.Code)
 	}
 }

@@ -61,10 +61,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Allow Cloudflare edge to handle platform endpoints, Easter egg, and Go vanity module routes natively
+  // Allow Cloudflare edge to handle platform endpoints, Easter egg, Go vanity module, and static papers natively
   if (url.pathname.startsWith('/cdn-cgi/') ||
       url.pathname === '/easter-egg' || url.pathname.startsWith('/easter-egg/') ||
-      url.pathname === '/wasm-contact-cipher' || url.pathname.startsWith('/wasm-contact-cipher/')) return;
+      url.pathname === '/wasm-contact-cipher' || url.pathname.startsWith('/wasm-contact-cipher/') ||
+      url.pathname === '/papers' || url.pathname.startsWith('/papers/')) return;
 
   // Navigation requests (HTML document): Network-First with tight timeout fallback
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {

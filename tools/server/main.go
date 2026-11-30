@@ -28,6 +28,7 @@ func init() {
 	_ = mime.AddExtensionType(".txt", "text/plain; charset=utf-8")
 	_ = mime.AddExtensionType(".svg", "image/svg+xml")
 	_ = mime.AddExtensionType(".ico", "image/x-icon")
+	_ = mime.AddExtensionType(".pdf", "application/pdf")
 }
 
 const aliasRobotsTxt = `# Disallow AI models, training scrapers, and web archives
@@ -302,6 +303,12 @@ func newDevHandler(customBaseDir ...string) http.Handler {
 
 		relPath := filepath.Join(baseDir, strings.TrimPrefix(cleanPath, "/"))
 		info, err := os.Stat(relPath)
+		if err == nil && info.IsDir() {
+			if _, idxErr := os.Stat(filepath.Join(relPath, "index.html")); idxErr == nil {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
 		if err != nil || info.IsDir() {
 			notFoundBytes, err404 := readServerFile(baseDir, "404.html")
 			if err404 == nil {

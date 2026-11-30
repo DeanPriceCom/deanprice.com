@@ -48,6 +48,7 @@ Allow: /favicon.svg
 Allow: /*.png
 Allow: /safari-pinned-tab.svg
 Allow: /easter-egg
+Allow: /papers/
 
 # Let VIPs see the engine so they can read the "noindex" HTTP header
 Allow: /main.wasm
@@ -104,6 +105,7 @@ Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /sitemap.xml
 Allow: /wasm-contact-cipher*
+Allow: /papers/
 Disallow: /
 
 # =================================== #

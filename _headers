@@ -49,3 +49,14 @@
 /wasm-contact-cipher*
   X-Robots-Tag: noindex, nofollow, noarchive
   Cache-Control: public, max-age=3600, must-revalidate
+
+# 7. STATIC TECHNICAL PAPERS
+/papers/*
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/papers/*.pdf
+  ! Cache-Control
+  ! Content-Security-Policy
+  Content-Type: application/pdf
+  Cache-Control: public, max-age=86400, must-revalidate
+  Content-Security-Policy: object-src 'self'; frame-ancestors 'none';

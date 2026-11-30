@@ -177,6 +177,10 @@ func stampSitemap(tpl []byte, date string, ok bool, strict bool) ([]byte, error)
 }
 
 func copyFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return fmt.Errorf("failed to create directory for %s: %w", dst, err)
+	}
+
 	in, err := os.Open(src)
 	if err != nil {
 		return fmt.Errorf("failed to open %s: %w", src, err)
@@ -210,6 +214,8 @@ func assembleDist() error {
 		"index.html",
 		"404.html",
 		"wasm-contact-cipher.html",
+		"papers/wasm-keystream-obfuscation/index.html",
+		"papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
 		"main.wasm",
 		"wasm_exec.js",
 		"manifest.json",

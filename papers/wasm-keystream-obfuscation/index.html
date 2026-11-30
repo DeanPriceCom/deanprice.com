@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Client-Side WebAssembly Keystream Obfuscation | Dean Price</title>
+    <meta name="description"
+        content="Technical note by Dean Price detailing a zero-dependency TinyGo micro-WebAssembly keystream obfuscation architecture (41.6 KiB, 0.71 ms V8 cold hydration), streaming edge geo-routing, and build-synchronized CSP Level 3 enforcement.">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <link rel="canonical" href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/">
+    <meta name="theme-color" content="#4494a3">
+
+    <!-- Google Scholar / Highwire Press Citation Metadata -->
+    <meta name="citation_title"
+        content="Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries">
+    <meta name="citation_author" content="Price, Dean">
+    <meta name="citation_author_orcid" content="0009-0001-4937-2409">
+    <meta name="citation_publication_date" content="2026/11/27">
+    <meta name="citation_online_date" content="2026/11/27">
+    <meta name="citation_doi" content="10.5281/zenodo.24431839">
+    <meta name="citation_language" content="en">
+    <meta name="citation_keywords"
+        content="WebAssembly; TinyGo; Go; Keystream Obfuscation; Anti-Scraping; Content Security Policy; Trusted Types; SplitMix64; Edge Computing">
+    <meta name="citation_abstract_html_url" content="https://www.deanprice.com/papers/wasm-keystream-obfuscation/">
+    <meta name="citation_pdf_url"
+        content="https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf">
+    <meta name="citation_public_url" content="https://doi.org/10.5281/zenodo.24431839">
+
+    <!-- Dublin Core Metadata -->
+    <meta name="DC.title"
+        content="Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries">
+    <meta name="DC.creator" content="Price, Dean">
+    <meta name="DC.date" content="2026-11-27">
+    <meta name="DC.type" content="Text">
+    <meta name="DC.format" content="application/pdf">
+    <meta name="DC.language" content="en">
+    <meta name="DC.identifier" scheme="DOI" content="10.5281/zenodo.24431839">
+    <meta name="DC.rights" content="https://creativecommons.org/licenses/by/4.0/">
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Dean Price">
+    <meta property="og:title"
+        content="Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries">
+    <meta property="og:description"
+        content="Technical note presenting the threat model, SplitMix64/LCG keystream design, TinyGo + Binaryen size/V8 benchmarks (41.6 KiB, 0.71 ms cold hydration), and CSP Level 3 architecture of wasm-contact-cipher and deanprice.com.">
+    <meta property="og:url" content="https://www.deanprice.com/papers/wasm-keystream-obfuscation/">
+    <meta property="og:image" content="https://www.deanprice.com/og-image.png">
+    <meta property="og:image:alt" content="Dean Price - Technical Note">
+    <meta property="article:published_time" content="2026-11-27">
+    <meta property="article:author" content="https://www.deanprice.com/">
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="alternate" type="application/pdf"
+        href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"
+        title="Download Technical Note PDF">
+
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "ScholarlyArticle",
+        "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article",
+        "name": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+        "headline": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+        "description": "Publishing personal contact endpoints (mailto:, tel:, and messaging URIs) on public web pages exposes individuals to automated bulk harvesting by stateless HTML and regular-expression scrapers. This technical note presents the design, threat model, and empirical evaluation of a zero-dependency client-side obfuscation architecture deployed in production at deanprice.com and released as the open-source Go/TinyGo library wasm-contact-cipher.",
+        "datePublished": "2026-11-27",
+        "inLanguage": "en",
+        "url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "author": {
+            "@type": "Person",
+            "@id": "https://www.deanprice.com/#person",
+            "name": "Dean Price",
+            "url": "https://www.deanprice.com/",
+            "sameAs": [
+                "https://orcid.org/0009-0001-4937-2409",
+                "https://openalex.org/A5164019827",
+                "https://www.wikidata.org/wiki/Q140167209",
+                "https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
+                "https://github.com/DeanPriceCom"
+            ]
+        },
+        "publisher": {
+            "@type": "Organization",
+            "name": "Zenodo"
+        },
+        "identifier": {
+            "@type": "PropertyValue",
+            "propertyID": "DOI",
+            "value": "10.5281/zenodo.24431839",
+            "url": "https://doi.org/10.5281/zenodo.24431839"
+        },
+        "sameAs": [
+            "https://doi.org/10.5281/zenodo.24431839",
+            "https://doi.org/10.5281/zenodo.24431840",
+            "https://zenodo.org/records/24431840"
+        ],
+        "encoding": {
+            "@type": "MediaObject",
+            "contentUrl": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
+            "encodingFormat": "application/pdf"
+        },
+        "citation": {
+            "@type": "SoftwareSourceCode",
+            "name": "WASM Contact Cipher: Client-Side WebAssembly Keystream Obfuscation Routines",
+            "codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+            "url": "https://doi.org/10.5281/zenodo.23826355"
+        },
+        "keywords": [
+            "WebAssembly",
+            "TinyGo",
+            "Go",
+            "Keystream Obfuscation",
+            "Anti-Scraping",
+            "Content Security Policy",
+            "Trusted Types",
+            "SplitMix64",
+            "Edge Computing"
+        ]
+    }
+    </script>
+
+    <style>
+        :root {
+            color-scheme: light;
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --text: #0f172a;
+            --muted: #475569;
+            --border: #cbd5e1;
+            --accent: #1d4ed8;
+            --accent-hover: #1e3a8a;
+            --brand: #4363b0;
+            --highlight: #eff6ff;
+            --code-bg: #f1f5f9;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 16px;
+            line-height: 1.65;
+            color: var(--text);
+            background-color: var(--bg);
+        }
+
+        header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .container {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        header nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-block-size: 56px;
+            gap: 16px;
+        }
+
+        header nav a {
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 600;
+            padding: 8px 4px;
+            min-block-size: 44px;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        header nav a:hover {
+            color: var(--accent);
+            text-decoration: underline;
+        }
+
+        .nav-context {
+            font-size: 0.875rem;
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        main {
+            padding: 32px 0 48px;
+        }
+
+        article {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 32px 28px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        }
+
+        .eyebrow {
+            margin: 0 0 8px;
+            font-size: 0.8125rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--brand);
+        }
+
+        h1 {
+            margin: 0 0 12px;
+            font-size: clamp(1.5rem, 3vw, 1.95rem);
+            line-height: 1.25;
+            color: var(--text);
+        }
+
+        .byline {
+            margin: 0 0 20px;
+            font-size: 0.9375rem;
+            color: var(--muted);
+        }
+
+        .byline strong {
+            color: var(--text);
+        }
+
+        .byline a {
+            white-space: nowrap;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 20px 0 28px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-block-size: 44px;
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.9375rem;
+            text-decoration: none;
+            border: 1px solid transparent;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #ffffff;
+        }
+
+        .btn-primary:hover {
+            background: var(--accent-hover);
+        }
+
+        .btn-secondary {
+            background: var(--surface);
+            color: var(--accent);
+            border-color: var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--highlight);
+            border-color: var(--accent);
+        }
+
+        h2 {
+            margin: 28px 0 10px;
+            font-size: 1.15rem;
+            line-height: 1.35;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--border);
+            color: var(--text);
+        }
+
+        p {
+            margin: 0 0 14px;
+        }
+
+        a {
+            color: var(--accent);
+            text-underline-offset: 2px;
+        }
+
+        a:hover {
+            color: var(--accent-hover);
+        }
+
+        :where(a:any-link, button, pre[tabindex]):focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 3px;
+            border-radius: 3px;
+        }
+
+        .abstract {
+            background: var(--bg);
+            border-left: 3px solid var(--brand);
+            padding: 16px 18px;
+            border-radius: 0 6px 6px 0;
+        }
+
+        .abstract p:last-child {
+            margin-bottom: 0;
+        }
+
+        .table-scroll {
+            overflow-x: auto;
+            margin: 14px 0 8px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        caption {
+            text-align: left;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--muted);
+            margin-bottom: 8px;
+        }
+
+        th,
+        td {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+        }
+
+        thead th {
+            background: var(--bg);
+            border-top: 2px solid var(--text);
+            border-bottom: 1px solid var(--text);
+            font-weight: 700;
+        }
+
+        th.num,
+        td.num {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        tbody tr.highlight td {
+            background: var(--highlight);
+            font-weight: 600;
+        }
+
+        dl {
+            display: grid;
+            grid-template-columns: minmax(140px, 190px) 1fr;
+            gap: 8px 16px;
+            margin: 12px 0;
+        }
+
+        dt {
+            font-weight: 600;
+            color: var(--muted);
+        }
+
+        dd {
+            margin: 0;
+            word-break: break-word;
+        }
+
+        code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+            font-size: 0.875em;
+            background: var(--code-bg);
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+
+        figure {
+            margin: 14px 0 0;
+        }
+
+        figcaption {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+
+        pre {
+            margin: 0;
+            padding: 14px 16px;
+            background: var(--code-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        pre code {
+            background: transparent;
+            padding: 0;
+        }
+
+        footer {
+            padding: 20px 0 36px;
+            font-size: 0.875rem;
+            color: var(--muted);
+            text-align: center;
+        }
+
+        @media (max-width: 600px) {
+            article {
+                padding: 22px 18px;
+            }
+
+            dl {
+                grid-template-columns: 1fr;
+                gap: 2px;
+            }
+
+            dd {
+                margin-bottom: 10px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div class="container">
+            <nav aria-label="Primary">
+                <a href="/">&larr; Dean Price</a>
+                <span class="nav-context">Technical Note &middot; November 2026</span>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <article>
+                <p class="eyebrow">Technical Note &middot; Web Systems &amp; Client-Side Security</p>
+                <h1>Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries</h1>
+                <p class="byline">
+                    <strong>Dean Price</strong> &middot; Independent Researcher &middot;
+                    Published <time datetime="2026-11-27">November 27, 2026</time> &middot;
+                    Version 1.0.0 &middot;
+                    ORCID: <a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">0009-0001-4937-2409</a>
+                </p>
+
+                <div class="actions">
+                    <a class="btn btn-primary"
+                        href="/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf">Download Full Paper (PDF, 468 KB)</a>
+                    <a class="btn btn-secondary"
+                        href="https://doi.org/10.5281/zenodo.24431839" rel="noopener">Zenodo Record (DOI)</a>
+                    <a class="btn btn-secondary"
+                        href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener">Library Source on GitHub</a>
+                </div>
+
+                <h2>Abstract</h2>
+                <div class="abstract">
+                    <p>Publishing personal contact endpoints (<code>mailto:</code>, <code>tel:</code>, and messaging URIs) on public web pages exposes individuals to automated bulk harvesting by stateless HTML and regular-expression scrapers. Conventional mitigations&mdash;such as character-entity encoding, bitmap rendering, or interactive CAPTCHAs&mdash;either fail trivial static parsers, degrade Web Content Accessibility Guidelines (WCAG) compliance for screen readers, or introduce unacceptable interaction friction. This technical note presents the design, threat model, and empirical evaluation of a zero-dependency client-side obfuscation architecture deployed in production at <code>deanprice.com</code> and released as the open-source Go/TinyGo library <code>wasm-contact-cipher</code>. Contact endpoints are XOR-obfuscated at build time against a domain-bound keystream derived from a 64-bit Knuth MMIX Linear Congruential Generator coupled with Stafford&rsquo;s Mix13 (<code>SplitMix64</code>) bit finalizer, eliminating all plaintext strings from source control, static HTML, and compiled <code>.rodata</code> sections. By compiling Go to WebAssembly via TinyGo (<code>-opt=z -no-debug -panic=trap</code>) and post-optimizing with Binaryen&rsquo;s <code>wasm-opt -Oz</code>, the production binary shrinks from 2,000.1 KiB (standard Go) to 41.6 KiB raw (17.5 KiB gzipped; 14.7 KiB Brotli)&mdash;a 48.1&times; raw reduction&mdash;achieving 0.71 ms median (1.80 ms p95) cold instantiation and 3-channel contact hydration in V8. We combine this micro-binary with static honeypot decoys, capturing-phase pre-hydration guards, Cloudflare Edge streaming <code>HTMLRewriter</code> geo-routing, and build-synchronized Content Security Policy (CSP Level 3) SHA-256 and Trusted Types enforcement.</p>
+                </div>
+
+                <h2>Summary of Empirical Results</h2>
+                <div class="table-scroll">
+                    <table>
+                        <caption>Compiled WebAssembly footprint and V8 13.6 cold hydration latency on identical Go source code</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Toolchain Profile</th>
+                                <th scope="col" class="num">Raw (KiB)</th>
+                                <th scope="col" class="num">Brotli-11 (KiB)</th>
+                                <th scope="col" class="num">Cold Hydration Med / p95 (ms)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>Standard Go stripped (<code>-ldflags="-s -w"</code>)</td>
+                                <td class="num">1,961.5</td>
+                                <td class="num">448.7</td>
+                                <td class="num">4.40 / 6.84</td>
+                            </tr>
+                            <tr>
+                                <td>TinyGo micro (<code>-opt=z -no-debug -panic=trap</code>)</td>
+                                <td class="num">44.0</td>
+                                <td class="num">15.6</td>
+                                <td class="num">0.68 / 1.70</td>
+                            </tr>
+                            <tr class="highlight">
+                                <td>TinyGo + Binaryen <code>wasm-opt -Oz</code> (Production)</td>
+                                <td class="num">41.6</td>
+                                <td class="num">14.7</td>
+                                <td class="num">0.71 / 1.80</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h2>Publication Metadata</h2>
+                <dl>
+                    <dt>Author</dt>
+                    <dd>Dean Price (<a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a> &middot; <a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex A5164019827</a> &middot; <a href="https://scholar.google.com/citations?user=jkyjNi4AAAAJ" rel="noopener">Google Scholar</a>)</dd>
+                    <dt>Publication Date</dt>
+                    <dd>November 27, 2026 (Version 1.0.0)</dd>
+                    <dt>Concept DOI</dt>
+                    <dd><a href="https://doi.org/10.5281/zenodo.24431839" rel="noopener">10.5281/zenodo.24431839</a> (resolves to latest version)</dd>
+                    <dt>Version 1.0.0 DOI</dt>
+                    <dd><a href="https://doi.org/10.5281/zenodo.24431840" rel="noopener">10.5281/zenodo.24431840</a> (<a href="https://zenodo.org/records/24431840" rel="noopener">Zenodo landing page</a>)</dd>
+                    <dt>Companion Software</dt>
+                    <dd><a href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener"><code>wasm-contact-cipher</code></a> (Software DOI: <a href="https://doi.org/10.5281/zenodo.23826355" rel="noopener">10.5281/zenodo.23826355</a> &middot; <a href="https://pkg.go.dev/deanprice.com/wasm-contact-cipher" rel="noopener">pkg.go.dev</a>)</dd>
+                    <dt>License</dt>
+                    <dd><a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">Creative Commons Attribution 4.0 International (CC BY 4.0)</a></dd>
+                    <dt>PDF Checksum</dt>
+                    <dd><code>md5:4aeec3adda7a55a987a20712e1777885</code> (4 pages, A4, 468,181 bytes)</dd>
+                </dl>
+
+                <h2>Citation</h2>
+                <p>Price, D. (2026). <cite>Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries</cite> (Version 1.0.0). Zenodo. <a href="https://doi.org/10.5281/zenodo.24431839" rel="noopener">https://doi.org/10.5281/zenodo.24431839</a></p>
+
+                <figure>
+                    <figcaption id="bibtex-caption">BibTeX</figcaption>
+                    <pre role="region" aria-labelledby="bibtex-caption" tabindex="0"><code>@techreport{price2026wasm_keystream,
+  author      = {Price, Dean},
+  title       = {Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries},
+  year        = {2026},
+  month       = nov,
+  publisher   = {Zenodo},
+  version     = {1.0.0},
+  doi         = {10.5281/zenodo.24431839},
+  url         = {https://doi.org/10.5281/zenodo.24431839}
+}</code></pre>
+                </figure>
+            </article>
+        </div>
+    </main>
+
+    <footer>
+        <div class="container">
+            <a href="/">deanprice.com</a> &middot;
+            <a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a> &middot;
+            <a href="https://github.com/DeanPriceCom" rel="noopener">GitHub</a> &middot;
+            <a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex</a>
+        </div>
+    </footer>
+</body>
+
+</html>
