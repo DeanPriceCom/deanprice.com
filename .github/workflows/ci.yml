@@ -39,17 +39,21 @@ jobs:
         run: git diff --exit-code _headers index.html 404.html
 
       - name: Run static analysis (go vet)
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go vet -tags dev ./...
 
       - name: Run Unit Tests
-        run: go test -v -count=1 ./...
+        run: |
+          go test -v -count=1 ./...
+          go test -v -count=1 -tags dev ./...
 
       - name: Set up TinyGo
         uses: acifani/setup-tinygo@v2
         with:
           tinygo-version: '0.41.1'
 
-      - name: Verify TinyGo WebAssembly compilation, sub-50 KB budget, wasm_exec.js parity & dist assembly
+      - name: Verify TinyGo WebAssembly compilation, sub-50 KB budget, DCE hardening, wasm_exec.js parity & dist assembly
         run: |
           sed 's/this\._goRefCounts?\.\[id\]/this._goRefCounts \&\& this._goRefCounts[id]/' "$(tinygo env TINYGOROOT)/targets/wasm_exec.js" | diff -u --strip-trailing-cr - wasm_exec.js
           tinygo build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
@@ -59,6 +63,10 @@ jobs:
             echo "::error::main.wasm size (${WASM_BYTES} bytes) exceeds 50 KB (51200 bytes) micro-WASM budget!"
             exit 1
           fi
+          tinygo build -tags dev -opt=z -no-debug -panic=trap -target wasm -o main.dev.wasm .
+          grep -aFq 'localhost' main.dev.wasm
+          ! grep -aEq 'localhost|127\.0\.0\.1|\.local|\.lan|\.ts\.net' main.wasm
+          rm -f main.dev.wasm
           go run ./tools -task=dist
           rm -rf main.wasm dist
 

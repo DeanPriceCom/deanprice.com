@@ -26,13 +26,13 @@ A deliberately over-engineered personal identity card and systems sandbox. Engin
 ## 🏛️ Architectural Highlights
 
 ### 1. Micro-WebAssembly Runtime (TinyGo)
-* Compiled with **TinyGo** (`-opt=z -no-debug -panic=trap`) and post-optimised with Binaryen's `wasm-opt -Oz` into a <!-- wasm-size -->**41.6 KB micro-WASM binary** (17.5 KB gzipped)<!-- /wasm-size -->, compared to ~2.5 MB standard Go.
+* Compiled with **TinyGo** (`-opt=z -no-debug -panic=trap`) and post-optimised with Binaryen's `wasm-opt -Oz` into a <!-- wasm-size -->**41.9 KB micro-WASM binary** (17.6 KB gzipped)<!-- /wasm-size -->, compared to ~2.5 MB standard Go.
 * Eliminates standard Go's heavy OS-thread runtime, reflection, and panic unwinding overhead, executing contact resolution and DOM hydration in **<2 ms** directly inside the browser's native WebAssembly engine.
 
 ### 2. Domain-Bound Obfuscation & Scraper Resistance
 * **Algorithm:** 64-bit Donald Knuth Linear Congruential Generator (LCG) coupled with Sebastiano Vigna & Guy Steele's **SplitMix64** non-linear bit diffusion.
-* **Domain-Bound & Target-Verified:** Keystreams are bound to authorized `location.hostname` domains, field nonces, and runtime initialisation context—providing friction-based static scraper and regex mitigation without intrusive CAPTCHAs or interaction delays.
-* **Deterministic Build-Time Seed Injection:** Production contact values and master seeds are injected exclusively at compile time via Cloudflare Pages environment variables, guarded by CI assertions to ensure **zero plaintexts or master seeds exist in the repository**.
+* **Compile-Time Stripped Origin Binding:** Production (`!dev`) `main.wasm` binaries strip local dev hosts (`localhost`, `file://`, private IPs, `.local`, `.lan`, `.ts.net`) at compile time via Go/TinyGo build tags (`-tags dev` is opt-in for local development with dummy contacts only), and serve synthetic placeholders from `internal/defaults` on all `deanprice-com.pages.dev` / `*.deanprice-com.pages.dev` URLs without touching production ciphertexts. This tightens browser origin-binding against static harvesting, local execution, and unspoofed public mirrors (not a cryptographic defense against custom JS harnesses).
+* **Deterministic Build-Time Seed Injection:** Production contact values and master seeds are injected exclusively at compile time via Cloudflare Pages Production environment variables, guarded by CI assertions and `//go:build !dev` generated-file isolation to ensure **zero plaintexts or master seeds exist in the repository** and **real secrets can never enter `-tags dev` or Preview builds**.
 * **Open-Source Reference Library:** Extracted as a standalone, zero-dependency MIT Go/TinyGo module at [`deanprice.com/wasm-contact-cipher`](https://pkg.go.dev/deanprice.com/wasm-contact-cipher) ([GitHub](https://github.com/DeanPriceCom/wasm-contact-cipher) · [DOI: 10.5281/zenodo.23826355](https://doi.org/10.5281/zenodo.23826355) · [Software Heritage](https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher)).
 * **Technical Note (2026):** *Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries* ([Abstract & PDF](https://www.deanprice.com/papers/wasm-keystream-obfuscation/) · [Zenodo · DOI: 10.5281/zenodo.24431839](https://doi.org/10.5281/zenodo.24431839)).
 
@@ -62,8 +62,12 @@ Run the full test suite across all production domains, dev environments, and reg
 # 1. Regenerate ciphertexts and synchronize CSP headers
 go generate .
 
-# 2. Run unit tests with cache bypassed
+# 2. Run unit tests with cache bypassed (production-strict + local dev tags)
 go test -v -count=1 ./...
+go test -v -count=1 -tags dev ./...
+
+# 3. Compile WASM for local browser preview on localhost (dummy secrets only)
+bash scripts/build.sh --dev
 ```
 
 ---

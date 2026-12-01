@@ -2,17 +2,13 @@ package main
 
 import (
 	"os"
-	"strings"
 
 	"deanprice.com/internal/defaults"
 )
 
 func getEnvOrDefault(key, fallback string) string {
-	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
-		val = strings.Trim(val, `"'`)
-		if val != "" {
-			return val
-		}
+	if val := cleanEnvValue(os.Getenv(key)); val != "" {
+		return val
 	}
 	return fallback
 }

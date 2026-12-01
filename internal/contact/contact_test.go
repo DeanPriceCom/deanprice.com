@@ -2,47 +2,13 @@ package contact
 
 import (
 	"fmt"
-	"os"
-	"strings"
 	"testing"
 
 	"deanprice.com/internal/defaults"
 )
 
-var (
-	testEmail   = getEmailEnv("SECRET_EMAIL", defaults.DefaultEmail)
-	testPhoneGB = getPhoneEnv("SECRET_PHONE_GB", defaults.DefaultPhoneGB)
-	testPhoneIE = getPhoneEnv("SECRET_PHONE_IE", defaults.DefaultPhoneIE)
-	testPhoneTR = getPhoneEnv("SECRET_PHONE_TR", defaults.DefaultPhoneTR)
-)
-
-func getCleanEnv(key, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		v = strings.TrimSpace(strings.Trim(v, `"'`))
-		if v != "" {
-			return v
-		}
-	}
-	return fallback
-}
-
-func getEmailEnv(key, fallback string) string {
-	v := getCleanEnv(key, fallback)
-	return strings.TrimPrefix(v, "mailto:")
-}
-
-func getPhoneEnv(key, fallback string) string {
-	v := getCleanEnv(key, fallback)
-	v = strings.TrimPrefix(v, "tel:")
-	if v != "" && !strings.HasPrefix(v, "+") {
-		v = "+" + v
-	}
-	return v
-}
-
 func TestEmailDecryptionAllHosts(t *testing.T) {
 	hosts := []string{
-		"",
 		"deanprice.com",
 		"www.deanprice.com",
 		"deanprice.uk",
@@ -51,19 +17,6 @@ func TestEmailDecryptionAllHosts(t *testing.T) {
 		"www.deanprice.tr",
 		"deanprice.ie",
 		"www.deanprice.ie",
-		"localhost",
-		"127.0.0.1",
-		"::1",
-		"[::1]",
-		"192.168.1.100",
-		"10.0.0.5",
-		"172.20.10.2",
-		"100.64.0.1",
-		"iphone.local",
-		"laptop.lan",
-		"phone.ts.net",
-		"deanprice-com.pages.dev",
-		"preview.deanprice-com.pages.dev",
 	}
 	expected := "mailto:" + testEmail
 
@@ -127,6 +80,9 @@ func TestDomainLockProtection(t *testing.T) {
 		"phishing-deanprice.com",
 		"evil.pages.dev",
 		"fake-deanprice-com.pages.dev",
+		".deanprice-com.pages.dev",
+		"..deanprice-com.pages.dev",
+		"preview..deanprice-com.pages.dev",
 		"sub.deanprice.com",
 		"preview.deanprice.tr",
 		"sub.deanprice.uk",
@@ -205,19 +161,14 @@ func TestEdgeCasesAndFallbacks(t *testing.T) {
 		t.Errorf("Expected empty string for empty slice, got %q", got)
 	}
 
-	// 3. Uppercase & mixed-case dev host normalization
-	devHosts := []string{"LOCALHOST", "LocalHost", "127.0.0.1", "DEANPRICE-COM.PAGES.DEV", "PREVIEW.DEANPRICE-COM.PAGES.DEV", "MYPHONE.LOCAL", "WWW.DEANPRICE.COM"}
+	// 3. Uppercase & mixed-case production host normalization
+	prodHosts := []string{"DEANPRICE.COM", "WWW.DEANPRICE.COM", "  DeanPrice.UK  ", "WWW.DEANPRICE.TR", "DEANPRICE.IE"}
 	expected := "mailto:" + testEmail
-	for _, host := range devHosts {
+	for _, host := range prodHosts {
 		got := decrypt(emailBytes, host, "email")
 		if got != expected {
-			t.Errorf("Case-insensitive host normalization failed for %s: got %q, want %q", host, got, expected)
+			t.Errorf("Case-insensitive host normalization failed for %q: got %q, want %q", host, got, expected)
 		}
-	}
-
-	// 4. Empty host normalization (direct file:/// or offline preview)
-	if got := decrypt(emailBytes, "", "email"); got != expected {
-		t.Errorf("Empty host decryption failed: got %q, want %q", got, expected)
 	}
 }
 
@@ -358,24 +309,67 @@ func TestResolveContact(t *testing.T) {
 		})
 	}
 
-	// 3. Dev and Preview host normalization
-	devHosts := []string{"localhost", "127.0.0.1", "::1", "[::1]", "", "iphone.local", "laptop.lan", "deanprice-com.pages.dev", "preview.deanprice-com.pages.dev", "phone.ts.net"}
-	for _, host := range devHosts {
-		t.Run("dev_host_"+host, func(t *testing.T) {
-			got := ResolveContact("email", "", host)
-			if got != expectedEmail {
-				t.Errorf("Dev host %q failed email resolution: got %q, want %q", host, got, expectedEmail)
-			}
-		})
+	// 3. Cloudflare Pages (*.pages.dev) hosts always return placeholder defaults
+	placeholderEmail := "mailto:" + defaults.DefaultEmail
+	placeholderPhoneGB := "tel:" + defaults.DefaultPhoneGB
+	placeholderPhoneIE := "tel:" + defaults.DefaultPhoneIE
+	placeholderPhoneTR := "tel:" + defaults.DefaultPhoneTR
+	placeholderWAGB := "https://wa.me/" + defaults.CleanDigits(defaults.DefaultPhoneGB)
+	placeholderWAIE := "https://wa.me/" + defaults.CleanDigits(defaults.DefaultPhoneIE)
+	placeholderWATR := "https://wa.me/" + defaults.CleanDigits(defaults.DefaultPhoneTR)
+
+	pagesHosts := []string{
+		"deanprice-com.pages.dev",
+		"preview.deanprice-com.pages.dev",
+		"64f0f5d6.deanprice-com.pages.dev",
+		"  PREVIEW.DEANPRICE-COM.PAGES.DEV  ",
+	}
+	pagesChannels := []struct {
+		channel  string
+		region   string
+		expected string
+	}{
+		{"email", "", placeholderEmail},
+		{"EMAIL", "TR", placeholderEmail},
+		{"  email  ", "GB", placeholderEmail},
+		{"phone", "GB", placeholderPhoneGB},
+		{"  Phone  ", "", placeholderPhoneGB},
+		{"phone", "IE", placeholderPhoneIE},
+		{"phone", "US", placeholderPhoneIE},
+		{"phone", "TR", placeholderPhoneTR},
+		{"whatsapp", "GB", placeholderWAGB},
+		{"wa", "GB", placeholderWAGB},
+		{"WA", "IE", placeholderWAIE},
+		{"WhatsApp", "TR", placeholderWATR},
+		{"unknown_channel", "GB", ""},
+	}
+	for _, host := range pagesHosts {
+		for _, tc := range pagesChannels {
+			t.Run(fmt.Sprintf("pages_%s_%s_%s", host, tc.channel, tc.region), func(t *testing.T) {
+				got := ResolveContact(tc.channel, tc.region, host)
+				if got != tc.expected {
+					t.Errorf("ResolveContact(%q, %q, %q) = %q, want %q", tc.channel, tc.region, host, got, tc.expected)
+				}
+			})
+		}
 	}
 
-	// 3. Security: Hostile domain protection
-	gotEvil := ResolveContact("email", "", "evil-scraper.com")
-	if gotEvil == expectedEmail {
-		t.Errorf("Security flaw: evil-scraper.com resolved legitimate email: %q", gotEvil)
+	// 4. Security: Hostile and malformed hosts never resolve legitimate or placeholder contacts
+	hostileHosts := []string{
+		"evil-scraper.com",
+		"evil.pages.dev",
+		"fake-deanprice-com.pages.dev",
+		".deanprice-com.pages.dev",
+		"preview..deanprice-com.pages.dev",
+	}
+	for _, host := range hostileHosts {
+		gotEvil := ResolveContact("email", "", host)
+		if gotEvil == expectedEmail || gotEvil == placeholderEmail {
+			t.Errorf("Security flaw: %q resolved email: %q", host, gotEvil)
+		}
 	}
 
-	// 4. Invalid inputs
+	// 5. Invalid inputs
 	if got := ResolveContact("unknown_channel", "GB", "deanprice.com"); got != "" {
 		t.Errorf("Expected empty string for unknown channel, got %q", got)
 	}

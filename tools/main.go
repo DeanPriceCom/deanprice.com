@@ -2,15 +2,26 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
+	"os"
 	"strings"
 )
 
-var taskFlag = flag.String("task", "codegen", "Task to run: codegen/generate (run assets, data, headers), data, headers/csp (sync CSP headers), dist (assemble dist/), readme (update README.md wasm sizes), assets (sync .assets/ into index.html), all (run all tasks)")
+var taskFlag = flag.String("task", "codegen", "Task to run: codegen/generate (run assets, data, headers), data, headers/csp (sync CSP headers), dist (assemble dist/), readme (update README.md wasm sizes), assets (sync .assets/ into index.html), buildmode (print prod or dev WASM build mode), all (run all tasks)")
 
 func main() {
 	flag.Parse()
 	task := strings.ToLower(strings.TrimSpace(*taskFlag))
+
+	if task == "buildmode" {
+		policy, err := resolveBuildPolicy(os.Getenv)
+		if err != nil {
+			log.Fatalf("task buildmode failed: %v", err)
+		}
+		fmt.Println(policy.WasmMode)
+		return
+	}
 
 	cfg := LoadConfigFromEnv()
 
@@ -56,5 +67,5 @@ func main() {
 		}
 	}
 
-	log.Fatalf("unknown task %q. Valid options: codegen, generate, data, headers, csp, dist, readme, assets, all", task)
+	log.Fatalf("unknown task %q. Valid options: codegen, generate, data, headers, csp, dist, readme, assets, buildmode, all", task)
 }

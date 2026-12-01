@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+for arg in "$@"; do
+    case "${arg}" in
+        --dev)
+            export DEV_BUILD=1
+            ;;
+        *)
+            echo "FATAL: unknown argument '${arg}'. Usage: bash scripts/build.sh [--dev]" >&2
+            exit 1
+            ;;
+    esac
+done
+
 echo "==> Starting build pipeline..."
 
 # 0. Resolve Go & Git commands
@@ -15,6 +27,17 @@ if command -v git >/dev/null 2>&1; then
 elif command -v git.exe >/dev/null 2>&1; then
     GIT_CMD="git.exe"
 fi
+
+# 0.5. Resolve & validate WASM build mode via Go single source of truth
+BUILD_MODE="$("${GO_CMD}" run ./tools -task=buildmode | tr -d '\r')"
+case "${BUILD_MODE}" in
+    prod|dev) ;;
+    *)
+        echo "FATAL: unexpected build mode '${BUILD_MODE}'" >&2
+        exit 1
+        ;;
+esac
+echo "==> Build mode: ${BUILD_MODE}"
 
 TOOLS_DIR="$(pwd)/.tools"
 mkdir -p "${TOOLS_DIR}"
@@ -68,16 +91,25 @@ echo "==> Running go generate..."
 "${GO_CMD}" generate .
 
 # 4. Compile Micro-WASM binary with TinyGo
-echo "==> Compiling WebAssembly binary with TinyGo..."
-"${TINYGO_CMD}" build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
+if [ "${BUILD_MODE}" = "dev" ]; then
+    echo "==> Compiling WebAssembly binary with TinyGo (-tags dev: local dev hosts enabled)..."
+    "${TINYGO_CMD}" build -tags dev -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
+else
+    echo "==> Compiling WebAssembly binary with TinyGo (production strict domain lock)..."
+    "${TINYGO_CMD}" build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
+fi
 
 # 5. Post-optimize with wasm-opt
 echo "==> Optimizing with wasm-opt -Oz..."
 "${WASM_OPT_CMD}" -Oz --strip-debug --strip-dwarf --strip-producers -o main.wasm main.wasm
 
-# 6. Synchronize README.md WASM size metrics
-echo "==> Synchronizing README.md WASM size metrics..."
-"${GO_CMD}" run ./tools -task=readme
+# 6. Synchronize README.md WASM size metrics (production builds only)
+if [ "${BUILD_MODE}" = "prod" ]; then
+    echo "==> Synchronizing README.md WASM size metrics..."
+    "${GO_CMD}" run ./tools -task=readme
+else
+    echo "==> Skipping README.md WASM size sync in dev build mode..."
+fi
 
 # 7. Ensure wasm_exec.js exists in workspace root (with ES5 optional-chaining patch matching CI)
 if [ ! -f wasm_exec.js ]; then

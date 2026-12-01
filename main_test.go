@@ -362,7 +362,7 @@ func TestServiceWorkerRegistrationGatingAndTelemetry(t *testing.T) {
 
 func TestDevHostSyncIntegrity(t *testing.T) {
 	// Verify that preview domain rules and country validation are in sync across:
-	// 1. internal/contact/decrypt.go
+	// 1. internal/contact/hosts_dev.go (active under -tags dev; false in !dev prod builds)
 	// 2. functions/_middleware.js
 	// 3. index.html
 	// 4. tools/server/main.go
@@ -456,6 +456,8 @@ func TestDevHostSyncIntegrity(t *testing.T) {
 		{"192.168.com", false},
 		{"10.0.0.1.nip.io", false},
 		// Malformed & edge cases
+		{".deanprice-com.pages.dev", false},
+		{"preview..deanprice-com.pages.dev", false},
 		{"10.0.0", false},
 		{"10.0.0.0.1", false},
 		{"10.01.0.1", false},
@@ -463,9 +465,10 @@ func TestDevHostSyncIntegrity(t *testing.T) {
 	}
 
 	for _, tc := range testDevHosts {
+		want := tc.expected && devBuildEnabled
 		got := contact.IsDevOrPreviewHost(tc.host)
-		if got != tc.expected {
-			t.Errorf("contact.IsDevOrPreviewHost(%q) = %v, want %v", tc.host, got, tc.expected)
+		if got != want {
+			t.Errorf("contact.IsDevOrPreviewHost(%q) = %v, want %v (devBuildEnabled=%v)", tc.host, got, want, devBuildEnabled)
 		}
 	}
 }

@@ -22,8 +22,9 @@ Always verify changes using these standard commands before opening a pull reques
 # Format all Go files (enforced by CI)
 gofmt -s -w .
 
-# Run static analysis
+# Run static analysis (both production-strict and local dev build tags)
 go vet ./...
+go vet -tags dev ./...
 ```
 
 ### 2. Code Generation & Header Synchronization
@@ -35,14 +36,18 @@ go generate ./...
 
 ### 3. Running Unit Tests
 ```bash
-# Run all unit tests with cache bypassed
+# Run all unit tests with cache bypassed (production-strict default + local dev tag)
 go test -v -count=1 ./...
+go test -v -count=1 -tags dev ./...
 ```
 
 ### 4. Compiling the WebAssembly Binary (TinyGo)
 ```bash
-# Compile micro-WASM binary with TinyGo
+# Compile production-strict micro-WASM binary (strips localhost/LAN/.ts.net dev hosts)
 tinygo build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
+
+# Compile local-dev micro-WASM binary (required to decrypt dummy contacts on localhost via tools/server)
+tinygo build -tags dev -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
 
 # (Optional post-optimization if wasm-opt is installed)
 wasm-opt -Oz --strip-debug --strip-dwarf --strip-producers -o main.wasm main.wasm
@@ -50,8 +55,11 @@ wasm-opt -Oz --strip-debug --strip-dwarf --strip-producers -o main.wasm main.was
 
 ### 5. Full Build Pipeline
 ```bash
-# Executes generation, TinyGo build, wasm-opt, and dist/ packaging
+# Production-strict build (generation, TinyGo build, wasm-opt, README size sync, dist/ packaging)
 bash scripts/build.sh
+
+# Local dev build for testing on localhost/LAN/Tailscale (enables -tags dev, dummy secrets only, skips README size sync)
+bash scripts/build.sh --dev
 ```
 
 ---
@@ -70,3 +78,5 @@ bash scripts/build.sh
    Do not run `go get` for external packages unless explicitly requested.
 6. **Preserve Build-Stamped Template Placeholders:**
    `sw.js` (`CACHE_VERSION_PLACEHOLDER`) and `sitemap.xml` (`LASTMOD_PLACEHOLDER`) are build-stamped templates populated during `dist/` assembly (`tools -task=dist`). Never commit literal commit SHAs or dates into those files (note also that swapping inline `data:` icon/font bytes alone does not advance `<lastmod>`).
+7. **Preserve Fail-Closed Production Domain Locking (`!dev` vs `-tags dev`):**
+   Default builds (`!dev`) authorize decryption strictly on the four canonical domains (`deanprice.com`, `.uk`, `.tr`, `.ie` ± `www.`) and return `internal/defaults` placeholders on all `deanprice-com.pages.dev` / `*.deanprice-com.pages.dev` URLs without touching production ciphertexts. Never add `localhost`, empty hostnames, private IPs, or `.ts.net` back into `!dev` builds; for local browser previews with `go run ./tools/server`, compile with `-tags dev` (`bash scripts/build.sh --dev`). Never relax `tools/obfuscator.go` or `//go:build !dev` guards that prevent real secrets from entering `-tags dev` or Cloudflare Pages Preview builds.

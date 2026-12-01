@@ -1,7 +1,5 @@
 package defaults
 
-import "regexp"
-
 const (
 	DefaultEmail   = "hello@example.com"
 	DefaultPhoneGB = "+447700900000"
@@ -9,9 +7,15 @@ const (
 	DefaultPhoneTR = "+905320000000"
 )
 
-var nonDigitRegex = regexp.MustCompile(`[^0-9]`)
-
-// CleanDigits strips all non-numeric characters from a phone number string.
+// CleanDigits strips all non-numeric characters from a phone number string
+// using a zero-import ASCII byte loop so internal/defaults remains safe for
+// micro-WebAssembly builds without pulling in Go's regexp package.
 func CleanDigits(phone string) string {
-	return nonDigitRegex.ReplaceAllString(phone, "")
+	buf := make([]byte, 0, len(phone))
+	for i := 0; i < len(phone); i++ {
+		if ch := phone[i]; ch >= '0' && ch <= '9' {
+			buf = append(buf, ch)
+		}
+	}
+	return string(buf)
 }
