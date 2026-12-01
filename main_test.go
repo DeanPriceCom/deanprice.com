@@ -182,8 +182,11 @@ func TestShieldAndCSPIntegrity(t *testing.T) {
 	if !strings.Contains(imgSrcMatch, "https://www.deanprice.com") {
 		t.Errorf("_headers img-src directive must permit canonical https://www.deanprice.com origin for alias-domain og:image loads (got %q)", imgSrcMatch)
 	}
-	if !strings.Contains(scriptContent, "wasm_codegen_blocked") || !strings.Contains(scriptContent, "Array.prototype.findLast") {
-		t.Errorf("index.html wasm-engine script missing wasm_codegen_blocked classification or Array.prototype.findLast fallback check")
+	if !strings.Contains(scriptContent, "wasm_codegen_blocked") || !strings.Contains(scriptContent, "Array.prototype.findLast") || !strings.Contains(scriptContent, "overscroll-behavior") || !strings.Contains(scriptContent, "!supportsWasmUnsafeEval") {
+		t.Errorf("index.html wasm-engine script missing wasm_codegen_blocked classification or upfront 'wasm-unsafe-eval' feature gate (Array.prototype.findLast + overscroll-behavior)")
+	}
+	if !strings.Contains(scriptContent, "navigator.userAgentData") || !strings.Contains(scriptContent, "hasHeadlessBrand") {
+		t.Errorf("index.html wasm-engine script missing navigator.userAgentData.brands headless detection")
 	}
 	if !strings.Contains(headersStr, "Strict-Transport-Security: max-age=31536000; includeSubDomains; preload") {
 		t.Errorf("_headers missing global Strict-Transport-Security preload directive")
@@ -1125,7 +1128,7 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
   assert.ok(!detailsField.slice(3, -3).includes("\x60\x60\x60"), "Expected triple backticks inside Details code block to be sanitized");
 }
 
-// Test 7b: wasm_codegen_blocked uses gray informational severity and records User-Agent / Sec-CH-UA on both runtime and CSP reports
+// Test 7b: wasm_codegen_blocked uses gray informational severity and records User-Agent / Sec-CH-UA on both runtime and CSP reports for modern browsers
 {
   _resetStateForTesting();
   webhookCalls = [];
@@ -1133,8 +1136,8 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "User-Agent": "Mozilla/5.0 Chrome/95.0.0.0 \x60Mobile\x60",
-      "Sec-CH-UA": "\"Chromium\";v=\"95\""
+      "User-Agent": "Mozilla/5.0 Chrome/131.0.0.0 \x60Mobile\x60",
+      "Sec-CH-UA": "\"Chromium\";v=\"131\""
     },
     body: JSON.stringify({
       type: "wasm_codegen_blocked",
@@ -1146,18 +1149,18 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
   const resCodegen = await onRequestPost(ctxCodegen);
   await ctxCodegen.flush();
   assert.equal(resCodegen.status, 204);
-  assert.equal(webhookCalls.length, 1, "Expected wasm_codegen_blocked report to dispatch");
+  assert.equal(webhookCalls.length, 1, "Expected modern-browser wasm_codegen_blocked report to dispatch");
   const codegenEmbed = JSON.parse(webhookCalls[0].init.body).embeds[0];
   assert.equal(codegenEmbed.color, 7041664, "Expected wasm_codegen_blocked to use gray informational severity");
   assert.ok(codegenEmbed.title.startsWith("ℹ️ "), "Expected gray informational report to use info icon");
   assert.equal(
     codegenEmbed.fields.find((f) => f.name === "User-Agent").value,
-    "\x60Mozilla/5.0 Chrome/95.0.0.0 'Mobile'\x60",
+    "\x60Mozilla/5.0 Chrome/131.0.0.0 'Mobile'\x60",
     "Expected sanitized User-Agent field on wasm_codegen_blocked embed"
   );
   assert.equal(
     codegenEmbed.fields.find((f) => f.name === "Sec-CH-UA").value,
-    "\x60\"Chromium\";v=\"95\"\x60",
+    "\x60\"Chromium\";v=\"131\"\x60",
     "Expected Sec-CH-UA field on wasm_codegen_blocked embed"
   );
 
@@ -1165,7 +1168,7 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
     method: "POST",
     headers: {
       "Content-Type": "application/csp-report",
-      "User-Agent": "Mozilla/5.0 Android WebView/95.0"
+      "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.100 Mobile Safari/537.36"
     },
     body: JSON.stringify({
       "csp-report": {
@@ -1179,14 +1182,144 @@ function makeContext(request, env = { DISCORD_WEBHOOK_URL: "https://discord.exam
   const resCsp = await onRequestPost(ctxCsp);
   await ctxCsp.flush();
   assert.equal(resCsp.status, 204);
-  assert.equal(webhookCalls.length, 2, "Expected legacy CSP report to dispatch");
+  assert.equal(webhookCalls.length, 2, "Expected modern Android WebView (Version/4.0 Chrome/131) script-src eval report to dispatch");
   const cspEmbed = JSON.parse(webhookCalls[1].init.body).embeds[0];
   assert.equal(
     cspEmbed.fields.find((f) => f.name === "User-Agent").value,
-    "\x60Mozilla/5.0 Android WebView/95.0\x60",
+    "\x60Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.100 Mobile Safari/537.36\x60",
     "Expected User-Agent field on legacy CSP report embed"
   );
   assert.equal(cspEmbed.fields.find((f) => f.name === "Sec-CH-UA"), undefined, "Expected absent Sec-CH-UA field to be omitted");
+}
+
+// Test 7c: HeadlessChrome telemetry (via Sec-CH-UA or User-Agent) is dropped while genuine browser SW 403 still alerts
+{
+  _resetStateForTesting();
+  webhookCalls = [];
+  const spoofedHeadlessReq = new Request("https://www.deanprice.ie/api/report", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/102.0.0.0 Safari/537.36",
+      "Sec-CH-UA": "\"Not=A?Brand\";v=\"99\", \"HeadlessChrome\";v=\"151\", \"Chromium\";v=\"151\""
+    },
+    body: JSON.stringify({
+      type: "sw_registration_failure",
+      message: "Failed to register a ServiceWorker for scope ('https://www.deanprice.ie/') with script ('https://www.deanprice.ie/sw.js'): A bad HTTP response code (403) was received when fetching the script.",
+      url: "/"
+    })
+  });
+  const ctxSpoofed = makeContext(spoofedHeadlessReq);
+  assert.equal((await onRequestPost(ctxSpoofed)).status, 204);
+  await ctxSpoofed.flush();
+  assert.equal(webhookCalls.length, 0, "Expected spoofed-UA HeadlessChrome report to be dropped via Sec-CH-UA");
+
+  const uaHeadlessReq = new Request("https://www.deanprice.com/api/report", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+    },
+    body: JSON.stringify({ type: "runtime_err", message: "Headless noise" })
+  });
+  const ctxUaHeadless = makeContext(uaHeadlessReq);
+  assert.equal((await onRequestPost(ctxUaHeadless)).status, 204);
+  await ctxUaHeadless.flush();
+  assert.equal(webhookCalls.length, 0, "Expected HeadlessChrome User-Agent report to be dropped");
+
+  const genuine403Req = new Request("https://www.deanprice.ie/api/report", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Sec-CH-UA": "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\""
+    },
+    body: JSON.stringify({
+      type: "sw_registration_failure",
+      message: "Failed to register a ServiceWorker for scope ('https://www.deanprice.ie/') with script ('https://www.deanprice.ie/sw.js'): A bad HTTP response code (403) was received when fetching the script.",
+      url: "/"
+    })
+  });
+  const ctxGenuine = makeContext(genuine403Req);
+  assert.equal((await onRequestPost(ctxGenuine)).status, 204);
+  await ctxGenuine.flush();
+  assert.equal(webhookCalls.length, 1, "Expected genuine browser SW 403 to still alert");
+}
+
+// Test 7d: Pre-'wasm-unsafe-eval' engines (Chrome < 97, Firefox < 102, Safari/iOS < 16) suppress expected WASM/eval noise while preserving real CSP violations
+{
+  _resetStateForTesting();
+  webhookCalls = [];
+  const legacyCases = [
+    {
+      label: "Android 11 Chrome 91 wasm_codegen_blocked",
+      contentType: "application/json",
+      ua: "Mozilla/5.0 (Linux; Android 11; V2055A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36",
+      body: { type: "wasm_codegen_blocked", message: "WebAssembly.compileStreaming(): Wasm code generation disallowed by embedder", url: "/" }
+    },
+    {
+      label: "Android 11 Chrome 91 legacy CSP eval",
+      contentType: "application/csp-report",
+      ua: "Mozilla/5.0 (Linux; Android 11; V2055A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36",
+      body: { "csp-report": { "document-uri": "https://www.deanprice.com/", "violated-directive": "script-src", "blocked-uri": "eval" } }
+    },
+    {
+      label: "Firefox 101 legacy CSP eval",
+      contentType: "application/csp-report",
+      ua: "Mozilla/5.0 (X11; Linux x86_64; rv:101.0) Gecko/20100101 Firefox/101.0",
+      body: { "csp-report": { "document-uri": "https://www.deanprice.com/", "violated-directive": "script-src 'self' 'wasm-unsafe-eval'", "blocked-uri": "eval" } }
+    },
+    {
+      label: "macOS Safari 15.5 legacy CSP eval",
+      contentType: "application/csp-report",
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.5 Safari/605.1.15",
+      body: { "csp-report": { "document-uri": "https://www.deanprice.com/", "violated-directive": "script-src", "blocked-uri": "eval" } }
+    },
+    {
+      label: "iOS 15.6 CriOS wasm_codegen_blocked",
+      contentType: "application/json",
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 15_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/105.0.5195.100 Mobile/15E148 Safari/604.1",
+      body: { type: "wasm_codegen_blocked", message: "Wasm code generation disallowed by embedder", url: "/" }
+    },
+    {
+      label: "Chrome 96 W3C CSP eval",
+      contentType: "application/reports+json",
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.45 Safari/537.36",
+      body: [{ type: "csp-violation", body: { documentURL: "https://www.deanprice.com/", effectiveDirective: "script-src", blockedURL: "eval" } }]
+    }
+  ];
+
+  for (const tc of legacyCases) {
+    const req = new Request("https://www.deanprice.com/api/report", {
+      method: "POST",
+      headers: { "Content-Type": tc.contentType, "User-Agent": tc.ua },
+      body: JSON.stringify(tc.body)
+    });
+    const ctx = makeContext(req);
+    assert.equal((await onRequestPost(ctx)).status, 204);
+    await ctx.flush();
+    assert.equal(webhookCalls.length, 0, "Expected suppression for " + tc.label);
+  }
+
+  // Real third-party script injection on Chrome 91 must still alert
+  const realCspOnLegacyReq = new Request("https://www.deanprice.com/api/report", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/csp-report",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 11; V2055A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36"
+    },
+    body: JSON.stringify({
+      "csp-report": {
+        "document-uri": "https://www.deanprice.com/",
+        "violated-directive": "script-src",
+        "blocked-uri": "https://evil.example/inject.js"
+      }
+    })
+  });
+  const ctxReal = makeContext(realCspOnLegacyReq);
+  assert.equal((await onRequestPost(ctxReal)).status, 204);
+  await ctxReal.flush();
+  assert.equal(webhookCalls.length, 1, "Expected non-eval CSP violation on legacy Chrome 91 to still dispatch");
 }
 
 // Test 8: Middleware domain, geo routing & CORS stripping behavior + /api/report 405 fallback

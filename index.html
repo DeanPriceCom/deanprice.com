@@ -836,7 +836,21 @@
         var isDecoyRaw = Boolean(decoyParam && decoyParam.trim().toLowerCase() === 'raw');
         var debugParam = isDevOrPreview ? params.get('debug') : null;
         var isDebugHud = Boolean(debugParam && debugParam.toLowerCase() === 'hud');
-        var isBot = Boolean(navigator.webdriver) || /googlebot|google-inspectiontool|google-agent|google-lens|gemini-deep-research|google-(gemininotebook|notebooklm|cloudvertexbot)|googleother|chrome-lighthouse|google-read-aloud|bravebot|bingbot|yandexbot|baiduspider|duck(duck|assist)bot|seznambot|sogou.*spider|yeti|slurp|naverbot|bytespider|amazonbot|youbot|ccbot|ai2bot|gptbot|chatgpt-user|oai-searchbot|grokbot|grok-web|xai-(grok|bot|searchbot)|cohere-ai|anthropic-ai|claudebot|claude-user|claude-searchbot|claude-web|perplexity(bot|-user)|mistralai-(user|index)|meta-(external(agent|fetcher)|webindexer)|deepseekbot|applebot|ahrefsbot|semrushbot|dotbot|headlesschrome|screaming frog|ptst|gtmetrix/i.test(navigator.userAgent);
+        var hasHeadlessBrand = false;
+        try {
+            if (navigator.userAgentData && Array.isArray(navigator.userAgentData.brands)) {
+                for (var i = 0; i < navigator.userAgentData.brands.length; i++) {
+                    var brand = navigator.userAgentData.brands[i] && navigator.userAgentData.brands[i].brand;
+                    if (typeof brand === 'string' && brand.toLowerCase().indexOf('headless') !== -1) {
+                        hasHeadlessBrand = true;
+                        break;
+                    }
+                }
+            }
+        } catch (_) { }
+        var isBot = Boolean(navigator.webdriver) || hasHeadlessBrand || /googlebot|google-inspectiontool|google-agent|google-lens|gemini-deep-research|google-(gemininotebook|notebooklm|cloudvertexbot)|googleother|chrome-lighthouse|google-read-aloud|bravebot|bingbot|yandexbot|baiduspider|duck(duck|assist)bot|seznambot|sogou.*spider|yeti|slurp|naverbot|bytespider|amazonbot|youbot|ccbot|ai2bot|gptbot|chatgpt-user|oai-searchbot|grokbot|grok-web|xai-(grok|bot|searchbot)|cohere-ai|anthropic-ai|claudebot|claude-user|claude-searchbot|claude-web|perplexity(bot|-user)|mistralai-(user|index)|meta-(external(agent|fetcher)|webindexer)|deepseekbot|applebot|ahrefsbot|semrushbot|dotbot|headlesschrome|screaming frog|ptst|gtmetrix/i.test(navigator.userAgent);
+        var supportsWasmUnsafeEval = typeof Array.prototype.findLast === "function" &&
+            Boolean(window.CSS && typeof window.CSS.supports === "function" && window.CSS.supports("overscroll-behavior", "contain"));
 
         // 1. Preview mode check runs FIRST (enables automated test inspection regardless of navigator.webdriver)
         if (activeShield) {
@@ -849,8 +863,8 @@
         } else if (isBot) {
             // 3. Crawler check protects SEO indexing
             console.log("Bot detected. Retaining static fallback.");
-        } else if (!window.WebAssembly || typeof window.WebAssembly.instantiate !== "function" || typeof window.BigInt === "undefined" || typeof window.BigInt64Array === "undefined") {
-            // 4. Legacy browser fallback
+        } else if (!window.WebAssembly || typeof window.WebAssembly.instantiate !== "function" || typeof window.BigInt === "undefined" || typeof window.BigInt64Array === "undefined" || !supportsWasmUnsafeEval) {
+            // 4. Legacy browser fallback (includes engines predating CSP 'wasm-unsafe-eval')
             triggerShield('legacy');
         } else {
             // 5. Normal modern browser runtime
@@ -938,7 +952,7 @@
                                 ts: Date.now()
                             });
                         }
-                        var shieldReason = (isCodegenBlocked && typeof Array.prototype.findLast !== 'function')
+                        var shieldReason = (isCodegenBlocked && !supportsWasmUnsafeEval)
                             ? 'legacy'
                             : 'blocked';
                         triggerShield(shieldReason);

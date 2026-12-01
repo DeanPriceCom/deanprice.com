@@ -211,8 +211,64 @@ function isExtensionOrNoise(filename, message, blockedURI, stack, sample, direct
   return false;
 }
 
-function normalizeReports(rawJson) {
+function isHeadlessClient(request) {
+  const ua = asString(request.headers.get("user-agent"));
+  const chUa = asString(request.headers.get("sec-ch-ua"));
+  return /HeadlessChrome/i.test(ua) || /HeadlessChrome/i.test(chUa);
+}
+
+function isPreWasmUnsafeEvalClient(clientInfo) {
+  const ua = asString(clientInfo && clientInfo.userAgent);
+  const chUa = asString(clientInfo && clientInfo.secChUa);
+
+  // 1. Chromium / Blink family ('wasm-unsafe-eval' shipped in Chrome 97)
+  const chromeMatch = ua.match(/(?:Chrome|Chromium)\/(\d+)/i);
+  if (chromeMatch) {
+    return parseInt(chromeMatch[1], 10) < 97;
+  }
+  const webViewMatch = ua.match(/WebView\/(\d+)/i);
+  if (webViewMatch) {
+    return parseInt(webViewMatch[1], 10) < 97;
+  }
+
+  // 2. Firefox / Gecko ('wasm-unsafe-eval' shipped in Firefox 102)
+  const firefoxMatch = ua.match(/\bFirefox\/(\d+)/i);
+  if (firefoxMatch) {
+    return parseInt(firefoxMatch[1], 10) < 102;
+  }
+
+  // 3. Apple WebKit / Safari ('wasm-unsafe-eval' shipped in Safari/iOS 16.0)
+  const iosMatch = ua.match(/(?:iPhone OS|CPU OS)\s+(\d+)(?:[_\d]*)/i);
+  if (iosMatch) {
+    return parseInt(iosMatch[1], 10) < 16;
+  }
+  if (/\bSafari\//i.test(ua) && !/\bAndroid\b/i.test(ua)) {
+    const safariVersionMatch = ua.match(/\bVersion\/(\d+)/i);
+    if (safariVersionMatch) {
+      return parseInt(safariVersionMatch[1], 10) < 16;
+    }
+  }
+
+  // 4. Client Hints fallback when User-Agent lacks a recognizable engine version
+  const chMatch = chUa.match(/"(?:Chromium|Google Chrome|Microsoft Edge)";\s*v="(\d+)"/i);
+  if (chMatch) {
+    return parseInt(chMatch[1], 10) < 97;
+  }
+
+  return false;
+}
+
+function isLegacyWasmEvalCsp(directive, blocked, isLegacyWasmClient) {
+  return (
+    isLegacyWasmClient &&
+    /^script-src\b/i.test(asString(directive)) &&
+    /^(?:wasm-)?eval$/i.test(asString(blocked).trim())
+  );
+}
+
+function normalizeReports(rawJson, clientInfo = {}) {
   const reports = [];
+  const isLegacyWasmClient = isPreWasmUnsafeEvalClient(clientInfo);
 
   // 1. W3C Reporting API (Array)
   if (Array.isArray(rawJson)) {
@@ -228,6 +284,7 @@ function normalizeReports(rawJson) {
         const lineNumber = asString(body.lineNumber);
         const columnNumber = asString(body.columnNumber);
 
+        if (isLegacyWasmEvalCsp(directive, blockedURL, isLegacyWasmClient)) continue;
         if (isExtensionOrNoise(sourceFile, "", blockedURL, "", sample, directive)) continue;
         reports.push({
           category: "csp",
@@ -254,7 +311,10 @@ function normalizeReports(rawJson) {
     const sample = asString(csp["script-sample"] || csp["sample"]);
     const documentURI = asString(csp["document-uri"]);
 
-    if (!isExtensionOrNoise(sourceFile, "", blockedURI, "", sample, directive)) {
+    if (
+      !isLegacyWasmEvalCsp(directive, blockedURI, isLegacyWasmClient) &&
+      !isExtensionOrNoise(sourceFile, "", blockedURI, "", sample, directive)
+    ) {
       reports.push({
         category: "csp",
         type: "legacy_csp_report",
@@ -290,6 +350,7 @@ function normalizeReports(rawJson) {
     if (resolvedType === "unknown_error" && resolvedMessage === "Unknown error" && !stack) return reports;
     if (resolvedType === "sw_registration_failure" && /rejected|not supported|security|trustedscripturl|trusted types/i.test(resolvedMessage)) return reports;
     if (resolvedType === "unhandled_rejection" && /^rejected$/i.test(resolvedMessage.trim())) return reports;
+    if (resolvedType === "wasm_codegen_blocked" && isLegacyWasmClient) return reports;
 
     let severity = "red";
     if (resolvedType === "unhandled_rejection") {
@@ -430,9 +491,9 @@ export async function onRequestPost(context) {
     });
   }
 
-  // 4. Drop automated scraper spam if detected by Cloudflare bot management
+  // 4. Drop automated scraper spam if detected by Cloudflare bot management or HeadlessChrome headers
   const botScore = request.cf?.botManagement?.score;
-  if (typeof botScore === "number" && botScore < 30) {
+  if ((typeof botScore === "number" && botScore < 30) || isHeadlessClient(request)) {
     return new Response(null, { status: 204, headers: responseHeaders });
   }
 
@@ -463,8 +524,8 @@ export async function onRequestPost(context) {
     return new Response(null, { status: 204, headers: responseHeaders });
   }
 
-  const reports = normalizeReports(parsed);
   const clientInfo = extractClientInfo(request);
+  const reports = normalizeReports(parsed, clientInfo);
   const webhookUrl = context.env?.DISCORD_WEBHOOK_URL || context.env?.ALERT_WEBHOOK_URL;
 
   for (const report of reports) {
