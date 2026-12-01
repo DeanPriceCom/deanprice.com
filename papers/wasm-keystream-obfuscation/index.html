@@ -18,6 +18,7 @@
     <meta name="citation_author_orcid" content="0009-0001-4937-2409">
     <meta name="citation_publication_date" content="2026/11/27">
     <meta name="citation_online_date" content="2026/11/27">
+    <meta name="citation_publisher" content="Zenodo">
     <meta name="citation_doi" content="10.5281/zenodo.24431839">
     <meta name="citation_language" content="en">
     <meta name="citation_keywords"
@@ -30,11 +31,24 @@
     <meta name="DC.title"
         content="Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries">
     <meta name="DC.creator" content="Price, Dean">
+    <meta name="DC.publisher" content="Zenodo">
     <meta name="DC.date" content="2026-11-27">
     <meta name="DC.type" content="Text">
     <meta name="DC.format" content="text/html">
     <meta name="DC.language" content="en">
-    <meta name="DC.identifier" scheme="DOI" content="10.5281/zenodo.24431839">
+    <meta name="DC.description"
+        content="Technical note by Dean Price detailing a zero-dependency TinyGo micro-WebAssembly keystream obfuscation architecture (41.6 KiB, 0.71 ms V8 cold hydration), streaming edge geo-routing, and build-synchronized CSP Level 3 enforcement.">
+    <meta name="DC.subject" content="WebAssembly">
+    <meta name="DC.subject" content="TinyGo">
+    <meta name="DC.subject" content="Go">
+    <meta name="DC.subject" content="Keystream Obfuscation">
+    <meta name="DC.subject" content="Anti-Scraping">
+    <meta name="DC.subject" content="Content Security Policy">
+    <meta name="DC.subject" content="Trusted Types">
+    <meta name="DC.subject" content="SplitMix64">
+    <meta name="DC.subject" content="Edge Computing">
+    <meta name="DC.identifier" content="https://doi.org/10.5281/zenodo.24431839">
+    <meta name="DC.relation" content="https://doi.org/10.5281/zenodo.23826355">
     <meta name="DC.rights" content="https://creativecommons.org/licenses/by/4.0/">
 
     <!-- Open Graph -->
@@ -57,8 +71,14 @@
     <meta name="twitter:creator" content="@DeanPriceCom">
     <meta name="twitter:card" content="summary_large_image">
 
+    <link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt">
+    <link rel="author" href="https://www.deanprice.com/">
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="alternate" type="application/pdf"
         href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"
@@ -69,31 +89,39 @@
         "@context": "https://schema.org",
         "@type": "ScholarlyArticle",
         "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article",
+        "mainEntityOfPage": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
         "name": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
         "headline": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
         "description": "Publishing personal contact endpoints (mailto:, tel:, and messaging URIs) on public web pages exposes individuals to automated bulk harvesting by stateless HTML and regular-expression scrapers. This technical note presents the design, threat model, and empirical evaluation of a zero-dependency client-side obfuscation architecture deployed in production at deanprice.com and released as the open-source Go/TinyGo library wasm-contact-cipher.",
+        "version": "1.0.0",
         "datePublished": "2026-11-27",
         "inLanguage": "en",
         "url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+        "image": "https://www.deanprice.com/og-image.png",
         "isPartOf": { "@id": "https://www.deanprice.com/#website" },
         "license": "https://creativecommons.org/licenses/by/4.0/",
         "author": {
             "@type": "Person",
             "@id": "https://www.deanprice.com/#person",
             "name": "Dean Price",
+            "givenName": "Dean",
+            "familyName": "Price",
             "url": "https://www.deanprice.com/",
             "sameAs": [
                 "https://orcid.org/0009-0001-4937-2409",
+                "https://isni.org/isni/0000000531874306",
                 "https://openalex.org/A5164019827",
                 "https://www.wikidata.org/wiki/Q140167209",
                 "https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
                 "https://github.com/DeanPriceCom"
             ]
         },
+        "creator": { "@id": "https://www.deanprice.com/#person" },
         "publisher": {
             "@type": "Organization",
             "name": "Zenodo"
         },
+        "about": { "@id": "https://www.deanprice.com/#wasm-contact-cipher" },
         "identifier": {
             "@type": "PropertyValue",
             "propertyID": "DOI",
@@ -108,14 +136,28 @@
         "encoding": {
             "@type": "MediaObject",
             "contentUrl": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
-            "encodingFormat": "application/pdf"
+            "encodingFormat": "application/pdf",
+            "contentSize": "468181 bytes"
         },
         "citation": {
             "@type": "SoftwareSourceCode",
             "@id": "https://www.deanprice.com/#wasm-contact-cipher",
             "name": "WASM Contact Cipher: Client-Side WebAssembly Keystream Obfuscation Routines",
+            "softwareVersion": "1.0.1",
             "codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher",
-            "url": "https://doi.org/10.5281/zenodo.23826355"
+            "url": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+            "identifier": {
+                "@type": "PropertyValue",
+                "propertyID": "DOI",
+                "value": "10.5281/zenodo.23826355",
+                "url": "https://doi.org/10.5281/zenodo.23826355"
+            },
+            "sameAs": [
+                "https://doi.org/10.5281/zenodo.23826355",
+                "https://doi.org/10.5281/zenodo.23826454",
+                "https://pkg.go.dev/deanprice.com/wasm-contact-cipher",
+                "https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"
+            ]
         },
         "keywords": [
             "WebAssembly",
@@ -239,6 +281,7 @@
             color: var(--text);
         }
 
+        .byline-id,
         .byline a {
             white-space: nowrap;
         }
@@ -427,11 +470,30 @@
             text-align: center;
         }
 
-        footer a {
+        .footer-links {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 4px 16px;
+        }
+
+        .footer-links a {
             display: inline-flex;
             align-items: center;
-            min-height: 24px;
-            padding: 4px 2px;
+            justify-content: center;
+            min-block-size: 36px;
+            padding: 6px 4px;
+        }
+
+        @media (pointer: coarse) {
+            .footer-links a {
+                min-block-size: 44px;
+                min-inline-size: 44px;
+            }
         }
 
         @media (max-width: 600px) {
@@ -467,10 +529,11 @@
                 <p class="eyebrow">Technical Note &middot; Web Systems &amp; Client-Side Security</p>
                 <h1>Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries</h1>
                 <p class="byline">
-                    <strong>Dean Price</strong> &middot; Independent Researcher &middot;
-                    Published <time datetime="2026-11-27">November 27, 2026</time> &middot;
-                    Version 1.0.0 &middot;
-                    ORCID: <a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">0009-0001-4937-2409</a>
+                    <strong>Dean Price</strong> <span aria-hidden="true">&middot;</span> Independent Researcher <span aria-hidden="true">&middot;</span>
+                    Published <time datetime="2026-11-27">November 27, 2026</time> <span aria-hidden="true">&middot;</span>
+                    Version 1.0.0 <span aria-hidden="true">&middot;</span>
+                    <span class="byline-id">ORCID:&nbsp;<a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">0009-0001-4937-2409</a></span> <span aria-hidden="true">&middot;</span>
+                    <span class="byline-id">ISNI:&nbsp;<a href="https://isni.org/isni/0000000531874306" rel="noopener">0000 0005 3187 4306</a></span>
                 </p>
 
                 <div class="actions">
@@ -525,7 +588,7 @@
                 <h2>Publication Metadata</h2>
                 <dl>
                     <dt>Author</dt>
-                    <dd>Dean Price (<a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a> &middot; <a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex A5164019827</a> &middot; <a href="https://scholar.google.com/citations?user=jkyjNi4AAAAJ" rel="noopener">Google Scholar</a>)</dd>
+                    <dd>Dean Price (<a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a> <span aria-hidden="true">&middot;</span> <a href="https://isni.org/isni/0000000531874306" rel="noopener">ISNI</a> <span aria-hidden="true">&middot;</span> <a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex A5164019827</a> <span aria-hidden="true">&middot;</span> <a href="https://scholar.google.com/citations?user=jkyjNi4AAAAJ" rel="noopener">Google Scholar</a> <span aria-hidden="true">&middot;</span> <a href="https://www.wikidata.org/wiki/Q140167209" rel="noopener">Wikidata</a>)</dd>
                     <dt>Publication Date</dt>
                     <dd>November 27, 2026 (Version 1.0.0)</dd>
                     <dt>Concept DOI</dt>
@@ -533,7 +596,7 @@
                     <dt>Version 1.0.0 DOI</dt>
                     <dd><a href="https://doi.org/10.5281/zenodo.24431840" rel="noopener">10.5281/zenodo.24431840</a> (<a href="https://zenodo.org/records/24431840" rel="noopener">Zenodo landing page</a>)</dd>
                     <dt>Companion Software</dt>
-                    <dd><a href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener"><code>wasm-contact-cipher</code></a> (Software DOI: <a href="https://doi.org/10.5281/zenodo.23826355" rel="noopener">10.5281/zenodo.23826355</a> &middot; <a href="https://pkg.go.dev/deanprice.com/wasm-contact-cipher" rel="noopener">pkg.go.dev</a>)</dd>
+                    <dd><a href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener"><code>wasm-contact-cipher</code></a> (Software DOI: <a href="https://doi.org/10.5281/zenodo.23826355" rel="noopener">10.5281/zenodo.23826355</a> <span aria-hidden="true">&middot;</span> <a href="https://pkg.go.dev/deanprice.com/wasm-contact-cipher" rel="noopener">pkg.go.dev</a> <span aria-hidden="true">&middot;</span> <a href="https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener">Software Heritage</a>)</dd>
                     <dt>License</dt>
                     <dd><a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">Creative Commons Attribution 4.0 International (CC BY 4.0)</a></dd>
                     <dt>PDF Checksum</dt>
@@ -562,10 +625,17 @@
 
     <footer>
         <div class="container">
-            <a href="/">deanprice.com</a> &middot;
-            <a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a> &middot;
-            <a href="https://github.com/DeanPriceCom" rel="noopener">GitHub</a> &middot;
-            <a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex</a>
+            <nav aria-label="External profiles">
+                <ul class="footer-links">
+                    <li><a href="/">deanprice.com</a></li>
+                    <li><a href="https://orcid.org/0009-0001-4937-2409" rel="noopener">ORCID</a></li>
+                    <li><a href="https://isni.org/isni/0000000531874306" rel="noopener">ISNI</a></li>
+                    <li><a href="https://github.com/DeanPriceCom" rel="noopener">GitHub</a></li>
+                    <li><a href="https://openalex.org/A5164019827" rel="noopener">OpenAlex</a></li>
+                    <li><a href="https://scholar.google.com/citations?user=jkyjNi4AAAAJ" rel="noopener">Google Scholar</a></li>
+                    <li><a href="https://www.wikidata.org/wiki/Q140167209" rel="noopener">Wikidata</a></li>
+                </ul>
+            </nav>
         </div>
     </footer>
 </body>

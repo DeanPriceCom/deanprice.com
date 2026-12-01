@@ -3,16 +3,21 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1573,6 +1578,102 @@ func TestVanityImportIntegrity(t *testing.T) {
 	}
 }
 
+func formatWithCommas(n int) string {
+	s := strconv.Itoa(n)
+	if len(s) <= 3 {
+		return s
+	}
+	var b strings.Builder
+	rem := len(s) % 3
+	if rem > 0 {
+		b.WriteString(s[:rem])
+		b.WriteByte(',')
+	}
+	for i := rem; i < len(s); i += 3 {
+		if i > rem {
+			b.WriteByte(',')
+		}
+		b.WriteString(s[i : i+3])
+	}
+	return b.String()
+}
+
+func parseHeadTags(t *testing.T, htmlBytes []byte, label string) (metas []map[string]string, links []map[string]string) {
+	t.Helper()
+	reHead := regexp.MustCompile(`(?is)<head\b[^>]*>(.*?)</head>`)
+	headMatch := reHead.FindSubmatch(htmlBytes)
+	if len(headMatch) < 2 {
+		t.Fatalf("%s missing <head> section", label)
+	}
+	// Strip <script> and <style> blocks before XML parsing so unescaped '&' or '<' inside CSS/JSON-LD cannot break decoding.
+	reStrip := regexp.MustCompile(`(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)>`)
+	sanitized := reStrip.ReplaceAll(headMatch[1], nil)
+
+	decoder := xml.NewDecoder(bytes.NewReader(sanitized))
+	decoder.Strict = false
+	decoder.AutoClose = xml.HTMLAutoClose
+	decoder.Entity = xml.HTMLEntity
+
+	for {
+		tok, err := decoder.Token()
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("XML decoder failed while parsing <head> of %s: %v", label, err)
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		tag := strings.ToLower(el.Name.Local)
+		if tag != "meta" && tag != "link" {
+			continue
+		}
+		attrs := make(map[string]string, len(el.Attr))
+		for _, a := range el.Attr {
+			attrs[strings.ToLower(a.Name.Local)] = a.Value
+		}
+		if tag == "meta" {
+			metas = append(metas, attrs)
+		} else {
+			links = append(links, attrs)
+		}
+	}
+	return metas, links
+}
+
+func jsonStringSlice(t *testing.T, raw any, label string) []string {
+	t.Helper()
+	arr, ok := raw.([]any)
+	if !ok {
+		t.Fatalf("%s expected JSON array, got %T", label, raw)
+	}
+	out := make([]string, len(arr))
+	for i, item := range arr {
+		s, ok := item.(string)
+		if !ok {
+			t.Fatalf("%s[%d] expected string, got %T", label, i, item)
+		}
+		out[i] = s
+	}
+	return out
+}
+
+func containsAll(haystack []string, needles ...string) []string {
+	set := make(map[string]struct{}, len(haystack))
+	for _, s := range haystack {
+		set[s] = struct{}{}
+	}
+	var missing []string
+	for _, n := range needles {
+		if _, ok := set[n]; !ok {
+			missing = append(missing, n)
+		}
+	}
+	return missing
+}
+
 func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	paperHTMLPath := "papers/wasm-keystream-obfuscation/index.html"
 	paperPDFPath := "papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"
@@ -1583,54 +1684,13 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	}
 	paperStr := string(paperBytes)
 
-	requiredTags := []string{
-		`<link rel="canonical" href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/">`,
-		`<meta name="citation_title"`,
-		`Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries`,
-		`<meta name="citation_author" content="Price, Dean">`,
-		`<meta name="citation_publication_date" content="2026/11/27">`,
-		`<meta name="citation_doi" content="10.5281/zenodo.24431839">`,
-		`<meta name="citation_pdf_url"`,
-		`https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf`,
-		`href="/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"`,
+	indexBytes, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatalf("Failed to read index.html: %v", err)
 	}
-	for _, tok := range requiredTags {
-		if !strings.Contains(paperStr, tok) {
-			t.Errorf("%s missing expected Google Scholar / canonical markup: %s", paperHTMLPath, tok)
-		}
-	}
+	indexStr := string(indexBytes)
 
-	// Ensure zero executable scripts (only application/ld+json) so global CSP remains intact
-	reExecScript := regexp.MustCompile(`(?i)<script(?:\s+[^>]*)?>`)
-	for _, tag := range reExecScript.FindAllString(paperStr, -1) {
-		if !strings.Contains(strings.ToLower(tag), `application/ld+json`) {
-			t.Errorf("%s must not include executable script tag %q under global CSP", paperHTMLPath, tag)
-		}
-	}
-
-	// Validate JSON-LD syntax
-	ldStart := strings.Index(paperStr, `<script type="application/ld+json">`)
-	if ldStart == -1 {
-		t.Fatalf("%s missing JSON-LD block", paperHTMLPath)
-	}
-	ldStart += len(`<script type="application/ld+json">`)
-	ldEnd := strings.Index(paperStr[ldStart:], "</script>")
-	if ldEnd == -1 {
-		t.Fatalf("%s missing closing </script> for JSON-LD", paperHTMLPath)
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(paperStr[ldStart:ldStart+ldEnd])), &parsed); err != nil {
-		t.Errorf("Invalid JSON-LD in %s: %v", paperHTMLPath, err)
-	}
-
-	// Ensure zero honeypot/decoy contact strings appear on the scholarly paper page
-	for _, forbidden := range []string{"mailboxdp-hello@yahoo.com", "+447377056455"} {
-		if strings.Contains(paperStr, forbidden) {
-			t.Errorf("%s must not contain honeypot contact string %q", paperHTMLPath, forbidden)
-		}
-	}
-
-	// Verify PDF exists and starts with PDF magic header
+	// 1. Verify PDF exists, starts with PDF magic header, and compute dynamic size + MD5 oracle
 	pdfBytes, err := os.ReadFile(paperPDFPath)
 	if err != nil {
 		t.Fatalf("Failed to read %s: %v", paperPDFPath, err)
@@ -1638,13 +1698,294 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	if len(pdfBytes) < 1024 || !strings.HasPrefix(string(pdfBytes[:5]), "%PDF-") {
 		t.Errorf("%s is missing valid %%PDF- header (size=%d)", paperPDFPath, len(pdfBytes))
 	}
+	pdfSize := len(pdfBytes)
+	pdfKiB := int(math.Round(float64(pdfSize) / 1024.0))
+	pdfMD5Sum := md5.Sum(pdfBytes)
+	pdfMD5Hex := hex.EncodeToString(pdfMD5Sum[:])
+	wantContentSize := fmt.Sprintf("%d bytes", pdfSize)
 
-	// Verify crawlable link from index.html, robots.txt Allow rules, and SW bypass
-	indexBytes, err := os.ReadFile("index.html")
-	if err != nil {
-		t.Fatalf("Failed to read index.html: %v", err)
+	// 2. Parse <head> metadata & links via encoding/xml (whitespace-resilient, script/style stripped)
+	paperMetas, paperLinks := parseHeadTags(t, paperBytes, paperHTMLPath)
+
+	metaValues := make(map[string][]string)
+	for _, attrs := range paperMetas {
+		if _, hasScheme := attrs["scheme"]; hasScheme {
+			t.Errorf("%s contains obsolete HTML5 'scheme' attribute on <meta name=%q>", paperHTMLPath, attrs["name"])
+		}
+		if name := attrs["name"]; name != "" {
+			metaValues[name] = append(metaValues[name], attrs["content"])
+		}
 	}
-	if !strings.Contains(string(indexBytes), `href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/"`) {
+
+	// Verify root index.html also carries no obsolete HTML5 'scheme' attribute on <meta>
+	indexMetas, _ := parseHeadTags(t, indexBytes, "index.html")
+	for _, attrs := range indexMetas {
+		if _, hasScheme := attrs["scheme"]; hasScheme {
+			t.Errorf("index.html contains obsolete HTML5 'scheme' attribute on <meta name=%q>", attrs["name"])
+		}
+	}
+
+	expectedSingleMetas := map[string]string{
+		"citation_title":             "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+		"citation_author":            "Price, Dean",
+		"citation_author_orcid":      "0009-0001-4937-2409",
+		"citation_publication_date":  "2026/11/27",
+		"citation_online_date":       "2026/11/27",
+		"citation_publisher":         "Zenodo",
+		"citation_doi":               "10.5281/zenodo.24431839",
+		"citation_language":          "en",
+		"citation_abstract_html_url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+		"citation_pdf_url":           "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
+		"DC.title":                   "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+		"DC.creator":                 "Price, Dean",
+		"DC.publisher":               "Zenodo",
+		"DC.date":                    "2026-11-27",
+		"DC.identifier":              "https://doi.org/10.5281/zenodo.24431839",
+		"DC.relation":                "https://doi.org/10.5281/zenodo.23826355",
+	}
+	for name, want := range expectedSingleMetas {
+		got := metaValues[name]
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s <meta name=%q> = %q, want [%q]", paperHTMLPath, name, got, want)
+		}
+	}
+
+	// DC.description must match <meta name="description">
+	if desc, dcDesc := metaValues["description"], metaValues["DC.description"]; len(desc) != 1 || len(dcDesc) != 1 || dcDesc[0] != desc[0] {
+		t.Errorf("%s DC.description (%q) must match <meta name=\"description\"> (%q)", paperHTMLPath, dcDesc, desc)
+	}
+
+	// Verify standalone technical note omits venue/pagination tags that diverge from BibTeX
+	for _, forbiddenMeta := range []string{"citation_firstpage", "citation_lastpage", "citation_technical_report_institution"} {
+		if got := metaValues[forbiddenMeta]; len(got) > 0 {
+			t.Errorf("%s should omit <meta name=%q>, found %q", paperHTMLPath, forbiddenMeta, got)
+		}
+	}
+
+	expectedKeywords := []string{
+		"WebAssembly",
+		"TinyGo",
+		"Go",
+		"Keystream Obfuscation",
+		"Anti-Scraping",
+		"Content Security Policy",
+		"Trusted Types",
+		"SplitMix64",
+		"Edge Computing",
+	}
+	if !reflect.DeepEqual(metaValues["DC.subject"], expectedKeywords) {
+		t.Errorf("%s repeated DC.subject tags = %q, want %q", paperHTMLPath, metaValues["DC.subject"], expectedKeywords)
+	}
+
+	hasLink := func(pred func(map[string]string) bool) bool {
+		for _, attrs := range paperLinks {
+			if pred(attrs) {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasLink(func(a map[string]string) bool {
+		return a["rel"] == "canonical" && a["href"] == "https://www.deanprice.com/papers/wasm-keystream-obfuscation/"
+	}) {
+		t.Errorf("%s missing canonical <link>", paperHTMLPath)
+	}
+	if !hasLink(func(a map[string]string) bool {
+		return a["rel"] == "alternate" && a["type"] == "text/plain" && a["title"] == "LLM Context" && a["href"] == "/llms.txt"
+	}) {
+		t.Errorf("%s missing /llms.txt alternate discovery <link>", paperHTMLPath)
+	}
+	if !hasLink(func(a map[string]string) bool {
+		return a["rel"] == "author" && a["href"] == "https://www.deanprice.com/"
+	}) {
+		t.Errorf("%s missing <link rel=\"author\" href=\"https://www.deanprice.com/\">", paperHTMLPath)
+	}
+	for _, size := range []string{"16x16", "32x32", "96x96"} {
+		wantHref := fmt.Sprintf("/favicon-%s.png", size)
+		if !hasLink(func(a map[string]string) bool {
+			return a["rel"] == "icon" && a["type"] == "image/png" && a["sizes"] == size && a["href"] == wantHref
+		}) {
+			t.Errorf("%s missing PNG favicon <link> for %s", paperHTMLPath, wantHref)
+		}
+	}
+	if hasLink(func(a map[string]string) bool { return a["rel"] == "mask-icon" }) {
+		t.Errorf("%s should omit legacy Safari mask-icon <link>", paperHTMLPath)
+	}
+
+	// 3. Ensure zero executable scripts (only application/ld+json) so global CSP remains intact
+	reExecScript := regexp.MustCompile(`(?i)<script(?:\s+[^>]*)?>`)
+	for _, tag := range reExecScript.FindAllString(paperStr, -1) {
+		if !strings.Contains(strings.ToLower(tag), `application/ld+json`) {
+			t.Errorf("%s must not include executable script tag %q under global CSP", paperHTMLPath, tag)
+		}
+	}
+
+	// 4. Validate JSON-LD on paper page and cross-check parity with root index.html ScholarlyArticle
+	extractJSONLD := func(src, label string) map[string]any {
+		t.Helper()
+		ldStart := strings.Index(src, `<script type="application/ld+json">`)
+		if ldStart == -1 {
+			t.Fatalf("%s missing JSON-LD block", label)
+		}
+		ldStart += len(`<script type="application/ld+json">`)
+		ldEnd := strings.Index(src[ldStart:], "</script>")
+		if ldEnd == -1 {
+			t.Fatalf("%s missing closing </script> for JSON-LD", label)
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(src[ldStart:ldStart+ldEnd])), &parsed); err != nil {
+			t.Fatalf("Invalid JSON-LD in %s: %v", label, err)
+		}
+		return parsed
+	}
+
+	paperLD := extractJSONLD(paperStr, paperHTMLPath)
+	if _, hasInvalid := paperLD["numberOfPages"]; hasInvalid {
+		t.Errorf("%s JSON-LD ScholarlyArticle must not include invalid Schema.org property 'numberOfPages'", paperHTMLPath)
+	}
+	checkStringField := func(obj map[string]any, key, want, label string) {
+		t.Helper()
+		if got, _ := obj[key].(string); got != want {
+			t.Errorf("%s.%s = %q, want %q", label, key, got, want)
+		}
+	}
+	checkStringField(paperLD, "mainEntityOfPage", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "paper JSON-LD")
+	checkStringField(paperLD, "version", "1.0.0", "paper JSON-LD")
+	checkStringField(paperLD, "image", "https://www.deanprice.com/og-image.png", "paper JSON-LD")
+
+	if creator, ok := paperLD["creator"].(map[string]any); !ok || creator["@id"] != "https://www.deanprice.com/#person" {
+		t.Errorf("%s JSON-LD creator = %#v, want @id https://www.deanprice.com/#person", paperHTMLPath, paperLD["creator"])
+	}
+	if about, ok := paperLD["about"].(map[string]any); !ok || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
+		t.Errorf("%s JSON-LD about = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, paperLD["about"])
+	}
+
+	authorObj, ok := paperLD["author"].(map[string]any)
+	if !ok {
+		t.Fatalf("%s JSON-LD author must be an object", paperHTMLPath)
+	}
+	checkStringField(authorObj, "givenName", "Dean", "paper JSON-LD author")
+	checkStringField(authorObj, "familyName", "Price", "paper JSON-LD author")
+	authorSameAs := jsonStringSlice(t, authorObj["sameAs"], "paper JSON-LD author.sameAs")
+	if missing := containsAll(authorSameAs,
+		"https://orcid.org/0009-0001-4937-2409",
+		"https://isni.org/isni/0000000531874306",
+		"https://openalex.org/A5164019827",
+		"https://www.wikidata.org/wiki/Q140167209",
+		"https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
+		"https://github.com/DeanPriceCom",
+	); len(missing) > 0 {
+		t.Errorf("%s JSON-LD author.sameAs missing %q", paperHTMLPath, missing)
+	}
+
+	encodingObj, ok := paperLD["encoding"].(map[string]any)
+	if !ok {
+		t.Fatalf("%s JSON-LD encoding must be an object", paperHTMLPath)
+	}
+	checkStringField(encodingObj, "contentSize", wantContentSize, "paper JSON-LD encoding")
+
+	citationObj, ok := paperLD["citation"].(map[string]any)
+	if !ok {
+		t.Fatalf("%s JSON-LD citation must be an object", paperHTMLPath)
+	}
+	checkStringField(citationObj, "softwareVersion", "1.0.1", "paper JSON-LD citation")
+	checkStringField(citationObj, "url", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD citation")
+	if identObj, ok := citationObj["identifier"].(map[string]any); !ok || identObj["value"] != "10.5281/zenodo.23826355" {
+		t.Errorf("%s JSON-LD citation.identifier = %#v, want DOI 10.5281/zenodo.23826355", paperHTMLPath, citationObj["identifier"])
+	}
+	citationSameAs := jsonStringSlice(t, citationObj["sameAs"], "paper JSON-LD citation.sameAs")
+	if missing := containsAll(citationSameAs,
+		"https://doi.org/10.5281/zenodo.23826355",
+		"https://doi.org/10.5281/zenodo.23826454",
+		"https://pkg.go.dev/deanprice.com/wasm-contact-cipher",
+		"https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher",
+	); len(missing) > 0 {
+		t.Errorf("%s JSON-LD citation.sameAs missing %q", paperHTMLPath, missing)
+	}
+
+	paperKeywords := jsonStringSlice(t, paperLD["keywords"], "paper JSON-LD keywords")
+	if !reflect.DeepEqual(paperKeywords, expectedKeywords) {
+		t.Errorf("%s JSON-LD keywords = %q, want %q", paperHTMLPath, paperKeywords, expectedKeywords)
+	}
+
+	// Cross-check root index.html ScholarlyArticle node parity
+	indexLD := extractJSONLD(indexStr, "index.html")
+	graph, ok := indexLD["@graph"].([]any)
+	if !ok {
+		t.Fatalf("index.html JSON-LD missing @graph array")
+	}
+	var indexArticle map[string]any
+	for _, node := range graph {
+		if m, ok := node.(map[string]any); ok && m["@type"] == "ScholarlyArticle" {
+			indexArticle = m
+			break
+		}
+	}
+	if indexArticle == nil {
+		t.Fatalf("index.html JSON-LD @graph missing ScholarlyArticle node")
+	}
+	if _, hasInvalid := indexArticle["numberOfPages"]; hasInvalid {
+		t.Errorf("index.html JSON-LD ScholarlyArticle must not include invalid Schema.org property 'numberOfPages'")
+	}
+	checkStringField(indexArticle, "mainEntityOfPage", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "index.html ScholarlyArticle")
+	checkStringField(indexArticle, "version", "1.0.0", "index.html ScholarlyArticle")
+	checkStringField(indexArticle, "image", "https://www.deanprice.com/og-image.png", "index.html ScholarlyArticle")
+	if idxEnc, ok := indexArticle["encoding"].(map[string]any); !ok || idxEnc["contentSize"] != wantContentSize {
+		t.Errorf("index.html ScholarlyArticle encoding.contentSize = %#v, want %q", indexArticle["encoding"], wantContentSize)
+	}
+	indexKeywords := jsonStringSlice(t, indexArticle["keywords"], "index.html ScholarlyArticle.keywords")
+	if !reflect.DeepEqual(indexKeywords, paperKeywords) {
+		t.Errorf("index.html ScholarlyArticle keywords (%q) out of sync with paper page (%q)", indexKeywords, paperKeywords)
+	}
+
+	// 5. Verify visible HTML metadata, dynamic PDF parity, and accessible 7-link footer
+	requiredVisible := []string{
+		`href="/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf"`,
+		fmt.Sprintf("Download Full Paper (PDF, %d KiB)", pdfKiB),
+		fmt.Sprintf("md5:%s", pdfMD5Hex),
+		fmt.Sprintf("%s bytes", formatWithCommas(pdfSize)),
+		`<span class="byline-id">ORCID:&nbsp;<a href="https://orcid.org/0009-0001-4937-2409"`,
+		`<span class="byline-id">ISNI:&nbsp;<a href="https://isni.org/isni/0000000531874306" rel="noopener">0000 0005 3187 4306</a></span>`,
+		`href="https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"`,
+		`<nav aria-label="External profiles">`,
+		`<ul class="footer-links">`,
+		`min-inline-size: 44px;`,
+	}
+	for _, tok := range requiredVisible {
+		if !strings.Contains(paperStr, tok) {
+			t.Errorf("%s missing expected visible markup/CSS: %s", paperHTMLPath, tok)
+		}
+	}
+
+	footerStart := strings.Index(paperStr, "<footer>")
+	footerEnd := strings.Index(paperStr, "</footer>")
+	if footerStart == -1 || footerEnd == -1 || footerEnd <= footerStart {
+		t.Fatalf("%s missing <footer>...</footer> block", paperHTMLPath)
+	}
+	footerHTML := paperStr[footerStart:footerEnd]
+	for _, footerLink := range []string{
+		`href="/"`,
+		`href="https://orcid.org/0009-0001-4937-2409"`,
+		`href="https://isni.org/isni/0000000531874306"`,
+		`href="https://github.com/DeanPriceCom"`,
+		`href="https://openalex.org/A5164019827"`,
+		`href="https://scholar.google.com/citations?user=jkyjNi4AAAAJ"`,
+		`href="https://www.wikidata.org/wiki/Q140167209"`,
+	} {
+		if !strings.Contains(footerHTML, footerLink) {
+			t.Errorf("%s footer missing expected profile link: %s", paperHTMLPath, footerLink)
+		}
+	}
+
+	// 6. Ensure zero honeypot/decoy contact strings appear on the scholarly paper page
+	for _, forbidden := range []string{"mailboxdp-hello@yahoo.com", "+447377056455"} {
+		if strings.Contains(paperStr, forbidden) {
+			t.Errorf("%s must not contain honeypot contact string %q", paperHTMLPath, forbidden)
+		}
+	}
+
+	// 7. Verify crawlable link from index.html, robots.txt Allow rules, and SW bypass
+	if !strings.Contains(indexStr, `href="https://www.deanprice.com/papers/wasm-keystream-obfuscation/"`) {
 		t.Errorf("index.html missing canonical crawlable link to https://www.deanprice.com/papers/wasm-keystream-obfuscation/")
 	}
 
