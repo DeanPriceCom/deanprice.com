@@ -1989,8 +1989,11 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		pubObj["sameAs"] != "https://www.wikidata.org/wiki/Q22661177" {
 		t.Errorf("%s JSON-LD publisher = %#v, want Zenodo Organization with url and Wikidata Q22661177 sameAs", paperHTMLPath, paperLD["publisher"])
 	}
-	if about, ok := paperLD["about"].(map[string]any); !ok || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
-		t.Errorf("%s JSON-LD about = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, paperLD["about"])
+	if isPartOf, ok := paperLD["isPartOf"].(map[string]any); !ok || isPartOf["@type"] != "WebSite" || isPartOf["@id"] != "https://www.deanprice.com/#website" {
+		t.Errorf("%s JSON-LD isPartOf = %#v, want WebSite @id https://www.deanprice.com/#website", paperHTMLPath, paperLD["isPartOf"])
+	}
+	if about, ok := paperLD["about"].(map[string]any); !ok || about["@type"] != "SoftwareSourceCode" || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
+		t.Errorf("%s JSON-LD about = %#v, want SoftwareSourceCode @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, paperLD["about"])
 	}
 
 	authorObj, ok := paperLD["author"].(map[string]any)
@@ -2027,8 +2030,8 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	}
 	checkStringField(citationObj, "version", "1.0.1", "paper JSON-LD citation")
 	checkStringField(citationObj, "url", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD citation")
-	if exOfWork, ok := citationObj["exampleOfWork"].(map[string]any); !ok || exOfWork["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
-		t.Errorf("%s JSON-LD citation.exampleOfWork = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, citationObj["exampleOfWork"])
+	if exOfWork, ok := citationObj["exampleOfWork"].(map[string]any); !ok || exOfWork["@type"] != "SoftwareSourceCode" || exOfWork["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
+		t.Errorf("%s JSON-LD citation.exampleOfWork = %#v, want SoftwareSourceCode @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, citationObj["exampleOfWork"])
 	}
 	if identObj, ok := citationObj["identifier"].(map[string]any); !ok || identObj["value"] != "10.5281/zenodo.23826454" || identObj["url"] != "https://doi.org/10.5281/zenodo.23826454" {
 		t.Errorf("%s JSON-LD citation.identifier = %#v, want Version 1.0.1 DOI 10.5281/zenodo.23826454", paperHTMLPath, citationObj["identifier"])
