@@ -813,19 +813,23 @@
         var PRIVATE_IPV4_REGEX = /^(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})$/;
         var params = new URLSearchParams(window.location.search);
         var hostname = window.location.hostname.toLowerCase();
-        var isDevOrPreview = hostname === "localhost" ||
+        var pagesDevSuffix = ".deanprice-com.pages.dev";
+        var isPagesDev = hostname === "deanprice-com.pages.dev" ||
+            (hostname.endsWith(pagesDevSuffix) &&
+                hostname.length > pagesDevSuffix.length &&
+                hostname.slice(0, -pagesDevSuffix.length).indexOf(".") === -1);
+        var isDevOrPreview = isPagesDev ||
+            hostname === "localhost" ||
             hostname === "127.0.0.1" ||
             hostname === "::1" ||
             hostname === "[::1]" ||
             hostname === "" ||
-            hostname === "deanprice-com.pages.dev" ||
-            hostname.endsWith(".deanprice-com.pages.dev") ||
             hostname.endsWith(".local") ||
             hostname.endsWith(".lan") ||
             hostname.endsWith(".ts.net") ||
             PRIVATE_IPV4_REGEX.test(hostname);
         var cleanHost = hostname.replace(/^www\./, "");
-        var isAuthorizedHost = isDevOrPreview ||
+        var isAuthorizedHost = isPagesDev ||
             cleanHost === "deanprice.com" ||
             cleanHost === "deanprice.uk" ||
             cleanHost === "deanprice.tr" ||

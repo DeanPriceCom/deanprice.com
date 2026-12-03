@@ -35,8 +35,10 @@ func TestDevHostDecryptionAndNormalization(t *testing.T) {
 		"MYPHONE.LOCAL",
 		"laptop.lan",
 		"phone.ts.net",
+		"laptop.tail1234.ts.net",
 		"deanprice-com.pages.dev",
 		"DEANPRICE-COM.PAGES.DEV",
+		"www.deanprice-com.pages.dev",
 		"preview.deanprice-com.pages.dev",
 		"PREVIEW.DEANPRICE-COM.PAGES.DEV",
 	}
@@ -81,11 +83,24 @@ func TestDevResolveContactLocalHosts(t *testing.T) {
 func TestDevStillRejectsHostileAndMalformedHosts(t *testing.T) {
 	badHosts := []string{
 		"evil-scraper.com",
+		"www.",
+		"www.localhost",
+		"www.www.deanprice.com",
+		"www.  deanprice.com",
+		".local",
+		".lan",
+		".ts.net",
+		".foo.local",
+		"foo..local",
+		"foo..lan",
+		"a..b.ts.net",
 		"evil.pages.dev",
 		"fake-deanprice-com.pages.dev",
 		".deanprice-com.pages.dev",
 		"..deanprice-com.pages.dev",
 		"preview..deanprice-com.pages.dev",
+		"a..b.deanprice-com.pages.dev",
+		"a.b.deanprice-com.pages.dev",
 		"sub.deanprice.com",
 	}
 

@@ -418,6 +418,25 @@ func TestDevHostSyncIntegrity(t *testing.T) {
 		t.Errorf("tools/server/main.go missing required country regex pattern: ^(?:[A-Za-z]{2}|[Tt]1)$")
 	}
 
+	// Verify index.html scopes WASM telemetry authorization to single-label pages.dev + canonical domains (not local dev hosts)
+	authAssignRe := regexp.MustCompile(`var\s+isAuthorizedHost\s*=\s*([^;]+);`)
+	authMatch := authAssignRe.FindStringSubmatch(htmlStr)
+	if len(authMatch) < 2 {
+		t.Fatalf("index.html missing isAuthorizedHost assignment")
+	}
+	authExpr := authMatch[1]
+	if strings.Contains(authExpr, "isDevOrPreview") {
+		t.Errorf("index.html isAuthorizedHost must not include isDevOrPreview (local dev hosts fail closed in !dev WASM): %s", authExpr)
+	}
+	for _, token := range []string{"isPagesDev", `"deanprice.com"`, `"deanprice.uk"`, `"deanprice.tr"`, `"deanprice.ie"`} {
+		if !strings.Contains(authExpr, token) {
+			t.Errorf("index.html isAuthorizedHost missing expected token %s: %s", token, authExpr)
+		}
+	}
+	if !strings.Contains(htmlStr, `hostname.slice(0, -pagesDevSuffix.length).indexOf(".") === -1`) {
+		t.Errorf("index.html isPagesDev must enforce single-label subdomain validation matching Go isPagesDevHost")
+	}
+
 	// Verify Go helper agrees with required patterns
 	testDevHosts := []struct {
 		host     string
@@ -433,6 +452,7 @@ func TestDevHostSyncIntegrity(t *testing.T) {
 		{"myphone.local", true},
 		{"laptop.lan", true},
 		{"node.ts.net", true},
+		{"laptop.tail1234.ts.net", true},
 		// RFC 1918 10.0.0.0/8
 		{"10.0.0.1", true},
 		{"10.255.255.254", true},
@@ -463,6 +483,16 @@ func TestDevHostSyncIntegrity(t *testing.T) {
 		// Malformed & edge cases
 		{".deanprice-com.pages.dev", false},
 		{"preview..deanprice-com.pages.dev", false},
+		{"a..b.deanprice-com.pages.dev", false},
+		{"a.b.deanprice-com.pages.dev", false},
+		{".local", false},
+		{".lan", false},
+		{".ts.net", false},
+		{".foo.local", false},
+		{"foo..local", false},
+		{"a..b.ts.net", false},
+		{"www.", false},
+		{"www.localhost", false},
 		{"10.0.0", false},
 		{"10.0.0.0.1", false},
 		{"10.01.0.1", false},

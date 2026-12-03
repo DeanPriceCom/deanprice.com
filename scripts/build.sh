@@ -103,6 +103,10 @@ fi
 echo "==> Optimizing with wasm-opt -Oz..."
 "${WASM_OPT_CMD}" -Oz --strip-debug --strip-dwarf --strip-producers -o main.wasm main.wasm
 
+# 5.5. Verify compiled WASM binary matches target build mode (DCE / -tags dev parity)
+echo "==> Verifying main.wasm matches ${BUILD_MODE} build mode..."
+"${GO_CMD}" run ./tools -task=verify-wasm
+
 # 6. Synchronize README.md WASM size metrics (production builds only)
 if [ "${BUILD_MODE}" = "prod" ]; then
     echo "==> Synchronizing README.md WASM size metrics..."

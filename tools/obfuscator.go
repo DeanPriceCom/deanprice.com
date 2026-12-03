@@ -28,22 +28,28 @@ func getMasterSeedFromEnv(getenv func(string) string) (uint64, bool, error) {
 }
 
 func normalizeEmailCompare(e string) string {
-	return strings.TrimPrefix(strings.TrimSpace(e), "mailto:")
+	e = strings.ToLower(strings.TrimSpace(e))
+	e = strings.TrimPrefix(e, "mailto:")
+	return strings.TrimSpace(e)
 }
 
-func normalizePhoneCompare(p string) string {
-	p = strings.TrimPrefix(strings.TrimSpace(p), "tel:")
-	if p != "" && !strings.HasPrefix(p, "+") {
-		p = "+" + p
-	}
-	return p
+func normalizePhoneDigits(p string) string {
+	return defaults.CleanDigits(p)
+}
+
+func isDefaultEmail(e string) bool {
+	return normalizeEmailCompare(e) == normalizeEmailCompare(defaults.DefaultEmail)
+}
+
+func isDefaultPhone(p, defaultPhone string) bool {
+	return normalizePhoneDigits(p) == normalizePhoneDigits(defaultPhone)
 }
 
 func hasNonDefaultContacts(cfg Config) bool {
-	return normalizeEmailCompare(cfg.Email) != defaults.DefaultEmail ||
-		normalizePhoneCompare(cfg.PhoneGB) != defaults.DefaultPhoneGB ||
-		normalizePhoneCompare(cfg.PhoneIE) != defaults.DefaultPhoneIE ||
-		normalizePhoneCompare(cfg.PhoneTR) != defaults.DefaultPhoneTR
+	return !isDefaultEmail(cfg.Email) ||
+		!isDefaultPhone(cfg.PhoneGB, defaults.DefaultPhoneGB) ||
+		!isDefaultPhone(cfg.PhoneIE, defaults.DefaultPhoneIE) ||
+		!isDefaultPhone(cfg.PhoneTR, defaults.DefaultPhoneTR)
 }
 
 func encode(text string, nonce string, seed uint64, withType bool) string {
@@ -120,19 +126,25 @@ func renderDataSource(cfg Config, getenv func(string) string) ([]byte, error) {
 		if seed == defaultMasterSeed {
 			return nil, fmt.Errorf("SECRET_SEED must be configured to a non-default value in CI/production builds")
 		}
-		if secretEmail == "" {
-			return nil, fmt.Errorf("SECRET_EMAIL must be configured in CI/production builds")
+		if normalizeEmailCompare(secretEmail) == "" || isDefaultEmail(secretEmail) ||
+			normalizeEmailCompare(cfg.Email) == "" || isDefaultEmail(cfg.Email) {
+			return nil, fmt.Errorf("SECRET_EMAIL must be configured to a non-default value in CI/production builds")
 		}
-		if secretPhoneGB == "" || secretPhoneIE == "" || secretPhoneTR == "" {
-			return nil, fmt.Errorf("regional phone secrets (SECRET_PHONE_GB, SECRET_PHONE_IE, SECRET_PHONE_TR) must be configured in CI/production builds")
+		if normalizePhoneDigits(secretPhoneGB) == "" || isDefaultPhone(secretPhoneGB, defaults.DefaultPhoneGB) ||
+			normalizePhoneDigits(secretPhoneIE) == "" || isDefaultPhone(secretPhoneIE, defaults.DefaultPhoneIE) ||
+			normalizePhoneDigits(secretPhoneTR) == "" || isDefaultPhone(secretPhoneTR, defaults.DefaultPhoneTR) ||
+			normalizePhoneDigits(cfg.PhoneGB) == "" || isDefaultPhone(cfg.PhoneGB, defaults.DefaultPhoneGB) ||
+			normalizePhoneDigits(cfg.PhoneIE) == "" || isDefaultPhone(cfg.PhoneIE, defaults.DefaultPhoneIE) ||
+			normalizePhoneDigits(cfg.PhoneTR) == "" || isDefaultPhone(cfg.PhoneTR, defaults.DefaultPhoneTR) {
+			return nil, fmt.Errorf("regional phone secrets (SECRET_PHONE_GB, SECRET_PHONE_IE, SECRET_PHONE_TR) must be configured to non-default values in CI/production builds")
 		}
 	}
 
 	if policy.ForbidSecrets {
-		if (seedExplicit && seed != defaultMasterSeed) ||
+		if seedExplicit ||
 			secretEmail != "" || secretPhoneGB != "" || secretPhoneIE != "" || secretPhoneTR != "" ||
 			hasNonDefaultContacts(cfg) {
-			return nil, fmt.Errorf("real SECRET_* / non-default SECRET_SEED values are forbidden in dev/preview builds")
+			return nil, fmt.Errorf("SECRET_* / SECRET_SEED values are forbidden in dev/preview builds")
 		}
 	}
 

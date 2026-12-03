@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var taskFlag = flag.String("task", "codegen", "Task to run: codegen/generate (run assets, data, headers), data, headers/csp (sync CSP headers), dist (assemble dist/), readme (update README.md wasm sizes), assets (sync .assets/ into index.html), buildmode (print prod or dev WASM build mode), all (run all tasks)")
+var taskFlag = flag.String("task", "codegen", "Task to run: codegen/generate (run assets, data, headers), data, headers/csp (sync CSP headers), dist (assemble dist/), readme (update README.md wasm sizes), assets (sync .assets/ into index.html), buildmode (print prod or dev WASM build mode), verify-wasm (verify main.wasm matches prod/dev build mode), all (run all tasks)")
 
 func main() {
 	flag.Parse()
@@ -20,6 +20,18 @@ func main() {
 			log.Fatalf("task buildmode failed: %v", err)
 		}
 		fmt.Println(policy.WasmMode)
+		return
+	}
+
+	if task == "verify-wasm" {
+		policy, err := resolveBuildPolicy(os.Getenv)
+		if err != nil {
+			log.Fatalf("task verify-wasm failed: %v", err)
+		}
+		if err := verifyWasmBuildMode("main.wasm", policy.WasmMode); err != nil {
+			log.Fatalf("task verify-wasm failed: %v", err)
+		}
+		fmt.Printf("Verified main.wasm matches %s build mode\n", policy.WasmMode)
 		return
 	}
 
@@ -67,5 +79,5 @@ func main() {
 		}
 	}
 
-	log.Fatalf("unknown task %q. Valid options: codegen, generate, data, headers, csp, dist, readme, assets, buildmode, all", task)
+	log.Fatalf("unknown task %q. Valid options: codegen, generate, data, headers, csp, dist, readme, assets, buildmode, verify-wasm, all", task)
 }

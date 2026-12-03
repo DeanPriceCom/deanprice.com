@@ -78,17 +78,27 @@ func TestDomainLockProtection(t *testing.T) {
 		"unauthorized-mirror.com",
 		"deanprice.org",
 		"phishing-deanprice.com",
+		"www.www.deanprice.com",
+		"www.www.deanprice.uk",
+		"www.www.deanprice.tr",
+		"www.www.deanprice.ie",
+		"www.  deanprice.com",
 		"evil.pages.dev",
 		"fake-deanprice-com.pages.dev",
 		".deanprice-com.pages.dev",
 		"..deanprice-com.pages.dev",
 		"preview..deanprice-com.pages.dev",
+		"a..b.deanprice-com.pages.dev",
+		"a.b.deanprice-com.pages.dev",
 		"sub.deanprice.com",
 		"preview.deanprice.tr",
 		"sub.deanprice.uk",
 		"sub.deanprice.ie",
 	}
 	for _, host := range unauthorizedHosts {
+		if IsAuthorizedDomain(host) {
+			t.Errorf("Security flaw: IsAuthorizedDomain(%q) = true, want false", host)
+		}
 		got := decrypt(emailBytes, host, "email")
 		if got == "mailto:"+testEmail {
 			t.Errorf("Security flaw: %s successfully decrypted email: %q", host, got)
@@ -357,10 +367,14 @@ func TestResolveContact(t *testing.T) {
 	// 4. Security: Hostile and malformed hosts never resolve legitimate or placeholder contacts
 	hostileHosts := []string{
 		"evil-scraper.com",
+		"www.www.deanprice.com",
+		"www.  deanprice.com",
 		"evil.pages.dev",
 		"fake-deanprice-com.pages.dev",
 		".deanprice-com.pages.dev",
 		"preview..deanprice-com.pages.dev",
+		"a..b.deanprice-com.pages.dev",
+		"a.b.deanprice-com.pages.dev",
 	}
 	for _, host := range hostileHosts {
 		gotEvil := ResolveContact("email", "", host)

@@ -58,9 +58,16 @@ func TestProdRejectsDevAndPreviewHosts(t *testing.T) {
 		"MYPHONE.LOCAL",
 		"laptop.lan",
 		"phone.ts.net",
+		"laptop.tail1234.ts.net",
+		"www.",
+		"www.localhost",
+		"www.www.deanprice.com",
+		"www.  deanprice.com",
 		"deanprice-com.pages.dev",
 		"preview.deanprice-com.pages.dev",
 		".deanprice-com.pages.dev",
+		"a..b.deanprice-com.pages.dev",
+		"a.b.deanprice-com.pages.dev",
 	}
 
 	for _, host := range disallowedHosts {

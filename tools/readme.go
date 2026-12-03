@@ -9,6 +9,14 @@ import (
 )
 
 func updateReadmeWasmSizes() error {
+	policy, err := resolveBuildPolicy(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if policy.WasmMode != "prod" {
+		return fmt.Errorf("refusing to update README.md WASM sizes in %s build mode (run a production build instead)", policy.WasmMode)
+	}
+
 	wasmBytes, err := os.ReadFile("main.wasm")
 	if os.IsNotExist(err) {
 		// main.wasm does not exist yet (e.g., Cloudflare build before TinyGo runs, or clean checkout)
@@ -16,6 +24,9 @@ func updateReadmeWasmSizes() error {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("failed to read main.wasm: %w", err)
+	}
+	if err := verifyWasmBytesBuildMode(wasmBytes, "prod"); err != nil {
+		return err
 	}
 
 	rawKB := float64(len(wasmBytes)) / 1024.0

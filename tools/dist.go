@@ -206,6 +206,13 @@ func assembleDist() error {
 	if _, err := os.Stat("main.wasm"); os.IsNotExist(err) {
 		return fmt.Errorf("main.wasm not found. Compile WASM before assembling dist:\n  tinygo build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .")
 	}
+	policy, err := resolveBuildPolicy(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if err := verifyWasmBuildMode("main.wasm", policy.WasmMode); err != nil {
+		return err
+	}
 	if _, err := os.Stat("wasm_exec.js"); os.IsNotExist(err) {
 		return fmt.Errorf("wasm_exec.js not found in workspace root")
 	}

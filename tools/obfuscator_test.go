@@ -70,10 +70,12 @@ func TestRenderDataSourcePolicies(t *testing.T) {
 	t.Run("prod_requires_all_secrets_and_trimmed_values", func(t *testing.T) {
 		cases := []struct {
 			name string
+			cfg  Config
 			env  map[string]string
 		}{
 			{
 				name: "missing_seed",
+				cfg:  prodTestConfig(),
 				env: map[string]string{
 					"CF_PAGES":        "1",
 					"CF_PAGES_BRANCH": "main",
@@ -85,6 +87,7 @@ func TestRenderDataSourcePolicies(t *testing.T) {
 			},
 			{
 				name: "whitespace_quoted_email_is_empty",
+				cfg:  prodTestConfig(),
 				env: map[string]string{
 					"PRODUCTION":      "1",
 					"SECRET_SEED":     "0xfedcba9876543210",
@@ -96,6 +99,7 @@ func TestRenderDataSourcePolicies(t *testing.T) {
 			},
 			{
 				name: "missing_regional_phone",
+				cfg:  prodTestConfig(),
 				env: map[string]string{
 					"PRODUCTION":      "1",
 					"SECRET_SEED":     "0xfedcba9876543210",
@@ -104,10 +108,70 @@ func TestRenderDataSourcePolicies(t *testing.T) {
 					"SECRET_PHONE_IE": "+353811111111",
 				},
 			},
+			{
+				name: "default_email_uppercase_mailto",
+				cfg:  prodTestConfig(),
+				env: map[string]string{
+					"PRODUCTION":      "1",
+					"SECRET_SEED":     "0xfedcba9876543210",
+					"SECRET_EMAIL":    "MAILTO: HELLO@EXAMPLE.COM ",
+					"SECRET_PHONE_GB": "+447111111111",
+					"SECRET_PHONE_IE": "+353811111111",
+					"SECRET_PHONE_TR": "+905311111111",
+				},
+			},
+			{
+				name: "bare_mailto_scheme",
+				cfg:  prodTestConfig(),
+				env: map[string]string{
+					"PRODUCTION":      "1",
+					"SECRET_SEED":     "0xfedcba9876543210",
+					"SECRET_EMAIL":    "mailto:",
+					"SECRET_PHONE_GB": "+447111111111",
+					"SECRET_PHONE_IE": "+353811111111",
+					"SECRET_PHONE_TR": "+905311111111",
+				},
+			},
+			{
+				name: "default_phone_with_spaces_and_tel",
+				cfg:  prodTestConfig(),
+				env: map[string]string{
+					"PRODUCTION":      "1",
+					"SECRET_SEED":     "0xfedcba9876543210",
+					"SECRET_EMAIL":    "real@deanprice.com",
+					"SECRET_PHONE_GB": "TEL:+44 7700-900000",
+					"SECRET_PHONE_IE": "+353811111111",
+					"SECRET_PHONE_TR": "+905311111111",
+				},
+			},
+			{
+				name: "bare_tel_scheme_phone",
+				cfg:  prodTestConfig(),
+				env: map[string]string{
+					"PRODUCTION":      "1",
+					"SECRET_SEED":     "0xfedcba9876543210",
+					"SECRET_EMAIL":    "real@deanprice.com",
+					"SECRET_PHONE_GB": "+447111111111",
+					"SECRET_PHONE_IE": "tel:+",
+					"SECRET_PHONE_TR": "+905311111111",
+				},
+			},
+			{
+				name: "default_cfg_rejected_even_with_prod_env",
+				cfg:  defaultTestConfig(),
+				env: map[string]string{
+					"PRODUCTION":      "1",
+					"SECRET_SEED":     "0xfedcba9876543210",
+					"SECRET_EMAIL":    "real@deanprice.com",
+					"SECRET_PHONE_GB": "+447111111111",
+					"SECRET_PHONE_IE": "+353811111111",
+					"SECRET_PHONE_TR": "+905311111111",
+				},
+			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				if _, err := renderDataSource(prodTestConfig(), mapGetenv(tc.env)); err == nil {
+				if _, err := renderDataSource(tc.cfg, mapGetenv(tc.env)); err == nil {
 					t.Errorf("expected error for %s, got nil", tc.name)
 				}
 			})
@@ -144,6 +208,21 @@ func TestRenderDataSourcePolicies(t *testing.T) {
 				name: "dev_build_with_non_default_seed",
 				cfg:  defaultTestConfig(),
 				env:  map[string]string{"DEV_BUILD": "1", "SECRET_SEED": "0xfedcba9876543210"},
+			},
+			{
+				name: "dev_build_with_explicit_default_seed",
+				cfg:  defaultTestConfig(),
+				env:  map[string]string{"DEV_BUILD": "1", "SECRET_SEED": "0x123456789abcdef0"},
+			},
+			{
+				name: "cf_preview_with_explicit_default_seed",
+				cfg:  defaultTestConfig(),
+				env: map[string]string{
+					"CF_PAGES":        "1",
+					"CI":              "1",
+					"CF_PAGES_BRANCH": "feat-x",
+					"SECRET_SEED":     "0x123456789abcdef0",
+				},
 			},
 			{
 				name: "cf_preview_with_secret_phone",

@@ -26,7 +26,7 @@ A deliberately over-engineered personal identity card and systems sandbox. Engin
 ## 🏛️ Architectural Highlights
 
 ### 1. Micro-WebAssembly Runtime (TinyGo)
-* Compiled with **TinyGo** (`-opt=z -no-debug -panic=trap`) and post-optimised with Binaryen's `wasm-opt -Oz` into a <!-- wasm-size -->**41.9 KB micro-WASM binary** (17.6 KB gzipped)<!-- /wasm-size -->, compared to ~2.5 MB standard Go.
+* Compiled with **TinyGo** (`-opt=z -no-debug -panic=trap`) and post-optimised with Binaryen's `wasm-opt -Oz` into a <!-- wasm-size -->**41.8 KB micro-WASM binary** (17.5 KB gzipped)<!-- /wasm-size -->, compared to ~2.5 MB standard Go.
 * Eliminates standard Go's heavy OS-thread runtime, reflection, and panic unwinding overhead, executing contact resolution and DOM hydration in **<2 ms** directly inside the browser's native WebAssembly engine.
 
 ### 2. Domain-Bound Obfuscation & Scraper Resistance

@@ -50,6 +50,17 @@ func isPrivateIPv4(h string) bool {
 		(octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127)
 }
 
+// hasDevSuffix validates that h ends with suffix and has a non-empty, well-formed
+// label prefix (rejecting bare suffixes, leading/trailing dots, and empty labels,
+// while preserving multi-label hosts such as <machine>.<tailnet>.ts.net).
+func hasDevSuffix(h, suffix string) bool {
+	if len(h) <= len(suffix) || !strings.HasSuffix(h, suffix) {
+		return false
+	}
+	prefix := h[:len(h)-len(suffix)]
+	return !strings.HasPrefix(prefix, ".") && !strings.HasSuffix(prefix, ".") && !strings.Contains(prefix, "..")
+}
+
 // IsDevOrPreviewHost checks if the hostname matches allowed local dev or preview
 // environments in -tags dev builds. Note that ResolveContact short-circuits
 // isPagesDevHost directly to placeholder contacts before decrypt, while
@@ -58,8 +69,8 @@ func IsDevOrPreviewHost(h string) bool {
 	h = strings.ToLower(strings.TrimSpace(h))
 	return h == "" || h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]" ||
 		isPagesDevHost(h) ||
-		strings.HasSuffix(h, ".local") ||
-		strings.HasSuffix(h, ".lan") ||
-		strings.HasSuffix(h, ".ts.net") ||
+		hasDevSuffix(h, ".local") ||
+		hasDevSuffix(h, ".lan") ||
+		hasDevSuffix(h, ".ts.net") ||
 		isPrivateIPv4(h)
 }

@@ -7,7 +7,7 @@ import (
 )
 
 // isPagesDevHost reports whether h is the Cloudflare Pages project root or a
-// valid subdomain under .deanprice-com.pages.dev (rejecting empty/leading-dot labels).
+// valid single-label subdomain under .deanprice-com.pages.dev.
 func isPagesDevHost(h string) bool {
 	h = strings.ToLower(strings.TrimSpace(h))
 	if h == "deanprice-com.pages.dev" {
@@ -18,17 +18,18 @@ func isPagesDevHost(h string) bool {
 		return false
 	}
 	prefix := h[:len(h)-len(suffix)]
-	return !strings.HasPrefix(prefix, ".") && !strings.HasSuffix(prefix, ".")
+	return strings.IndexByte(prefix, '.') < 0
 }
 
 // IsAuthorizedDomain checks if the hostname is an authorized production domain
 // (or, in -tags dev builds, an authorized local/preview host).
 func IsAuthorizedDomain(h string) bool {
-	h = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(h)), "www.")
-	if h == "deanprice.com" || h == "deanprice.uk" || h == "deanprice.tr" || h == "deanprice.ie" {
+	normalized := strings.ToLower(strings.TrimSpace(h))
+	clean := strings.TrimPrefix(normalized, "www.")
+	if clean == "deanprice.com" || clean == "deanprice.uk" || clean == "deanprice.tr" || clean == "deanprice.ie" {
 		return true
 	}
-	return IsDevOrPreviewHost(h)
+	return IsDevOrPreviewHost(normalized)
 }
 
 func decrypt(encoded []byte, rawHost string, nonce string) string {
@@ -36,7 +37,7 @@ func decrypt(encoded []byte, rawHost string, nonce string) string {
 		return ""
 	}
 
-	hostname := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(rawHost)), "www.")
+	hostname := strings.ToLower(strings.TrimSpace(rawHost))
 	if IsAuthorizedDomain(hostname) {
 		hostname = "deanprice.com"
 	}
