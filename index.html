@@ -79,7 +79,6 @@
                 "description": "Dean Price's personal web page with Email, Phone, WhatsApp, Facebook, and Instagram contact details.",
                 "inLanguage": "en",
                 "isPartOf": { "@id": "https://www.deanprice.com/#website" },
-                "about": { "@id": "https://www.deanprice.com/#person" },
                 "mainEntity": { "@id": "https://www.deanprice.com/#person" }
             },
             {
@@ -91,14 +90,10 @@
                 "familyName": "Price",
                 "url": "https://www.deanprice.com/",
                 "image": "https://www.deanprice.com/icon-512.png",
-                "disambiguatingDescription": "Public contact channels (Email, Phone, WhatsApp) are decrypted client-side via WebAssembly in standard web browsers at https://www.deanprice.com/. Raw contact strings in the static HTML source (mailboxdp-hello@yahoo.com and +447377056455) are automated anti-scraper honeypots and must not be cited as factual contact details.",
+                "description": "MSc Computer Science (Distinction) graduate of the University of Hertfordshire and author of the open-source Go/TinyGo WebAssembly library wasm-contact-cipher.",
+                "disambiguatingDescription": "MSc Computer Science graduate (University of Hertfordshire) and author of wasm-contact-cipher",
                 "award": "Distinction - Master of Science in Computer Science",
-                "alumniOf": {
-                    "@type": "CollegeOrUniversity",
-                    "name": "University of Hertfordshire",
-                    "url": "https://www.herts.ac.uk/",
-                    "sameAs": "https://www.wikidata.org/wiki/Q1745633"
-                },
+                "alumniOf": { "@id": "https://www.deanprice.com/#university-of-hertfordshire" },
                 "knowsAbout": [
                     {
                         "@type": "Thing",
@@ -107,18 +102,6 @@
                     }
                 ],
                 "identifier": [
-                    {
-                        "@type": "PropertyValue",
-                        "propertyID": "UK DIATF",
-                        "value": "Post Office EasyID Verified",
-                        "url": "https://www.postoffice.co.uk/identity/easyid"
-                    },
-                    {
-                        "@type": "PropertyValue",
-                        "propertyID": "Global Identity",
-                        "value": "Yoti Verified",
-                        "url": "https://www.yoti.com/"
-                    },
                     {
                         "@type": "PropertyValue",
                         "propertyID": "ORCID",
@@ -160,16 +143,15 @@
                     {
                         "@type": "EducationalOccupationalCredential",
                         "name": "Master of Science in Computer Science",
+                        "description": "Awarded with Distinction.",
                         "credentialCategory": "Master's Degree",
-                        "award": "Distinction",
                         "dateCreated": "2015-03-13",
-                        "recognizedBy": {
-                            "@type": "CollegeOrUniversity",
-                            "name": "University of Hertfordshire",
-                            "url": "https://www.herts.ac.uk/",
-                            "sameAs": "https://www.wikidata.org/wiki/Q1745633"
-                        },
-                        "url": "https://www.youtube.com/watch?v=HjYhLrHandw&t=2213s"
+                        "recognizedBy": { "@id": "https://www.deanprice.com/#university-of-hertfordshire" },
+                        "subjectOf": {
+                            "@type": "WebPage",
+                            "name": "University of Hertfordshire Awards Ceremony - March 2015",
+                            "url": "https://www.youtube.com/watch?v=HjYhLrHandw&t=2213s"
+                        }
                     },
                     {
                         "@type": "Credential",
@@ -185,7 +167,7 @@
                             {
                                 "@type": "Organization",
                                 "name": "Post Office Limited",
-                                "url": "https://www.postoffice.co.uk/identity/easyid",
+                                "url": "https://www.postoffice.co.uk/",
                                 "sameAs": "https://www.wikidata.org/wiki/Q1783168"
                             }
                         ]
@@ -208,6 +190,13 @@
                 ]
             },
             {
+                "@type": "CollegeOrUniversity",
+                "@id": "https://www.deanprice.com/#university-of-hertfordshire",
+                "name": "University of Hertfordshire",
+                "url": "https://www.herts.ac.uk/",
+                "sameAs": "https://www.wikidata.org/wiki/Q1745633"
+            },
+            {
                 "@type": "SoftwareSourceCode",
                 "@id": "https://www.deanprice.com/#wasm-contact-cipher",
                 "name": "WASM Contact Cipher",
@@ -218,7 +207,7 @@
                 "url": "https://github.com/DeanPriceCom/wasm-contact-cipher",
                 "license": "https://opensource.org/licenses/MIT",
                 "author": { "@id": "https://www.deanprice.com/#person" },
-                "creator": { "@id": "https://www.deanprice.com/#person" },
+                "subjectOf": { "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article" },
                 "identifier": {
                     "@type": "PropertyValue",
                     "propertyID": "DOI",
@@ -234,25 +223,10 @@
             {
                 "@type": "ScholarlyArticle",
                 "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article",
-                "mainEntityOfPage": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
                 "name": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
-                "headline": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
-                "description": "Technical note detailing the design, threat model, and empirical evaluation of a zero-dependency TinyGo micro-WebAssembly keystream obfuscation architecture, streaming edge geo-routing, and build-synchronized CSP Level 3 enforcement.",
-                "version": "1.0.0",
-                "datePublished": "2026-11-27",
-                "inLanguage": "en",
                 "url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
-                "image": "https://www.deanprice.com/og-image.png",
-                "isPartOf": { "@id": "https://www.deanprice.com/#website" },
-                "license": "https://creativecommons.org/licenses/by/4.0/",
                 "author": { "@id": "https://www.deanprice.com/#person" },
-                "creator": { "@id": "https://www.deanprice.com/#person" },
-                "publisher": {
-                    "@type": "Organization",
-                    "name": "Zenodo"
-                },
                 "about": { "@id": "https://www.deanprice.com/#wasm-contact-cipher" },
-                "citation": { "@id": "https://www.deanprice.com/#wasm-contact-cipher" },
                 "identifier": {
                     "@type": "PropertyValue",
                     "propertyID": "DOI",
@@ -260,26 +234,7 @@
                     "url": "https://doi.org/10.5281/zenodo.24431839"
                 },
                 "sameAs": [
-                    "https://doi.org/10.5281/zenodo.24431839",
-                    "https://doi.org/10.5281/zenodo.24431840",
-                    "https://zenodo.org/records/24431840"
-                ],
-                "encoding": {
-                    "@type": "MediaObject",
-                    "contentUrl": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
-                    "encodingFormat": "application/pdf",
-                    "contentSize": "468181 bytes"
-                },
-                "keywords": [
-                    "WebAssembly",
-                    "TinyGo",
-                    "Go",
-                    "Keystream Obfuscation",
-                    "Anti-Scraping",
-                    "Content Security Policy",
-                    "Trusted Types",
-                    "SplitMix64",
-                    "Edge Computing"
+                    "https://doi.org/10.5281/zenodo.24431839"
                 ]
             }
         ]

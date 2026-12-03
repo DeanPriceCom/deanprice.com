@@ -916,7 +916,7 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 		}
 	}
 
-	// Validate JSON-LD syntax and presence of disambiguatingDescription in index.html
+	// Validate JSON-LD syntax, clean identity metadata, and zero honeypot leakage into Person JSON-LD
 	htmlBytes, err := os.ReadFile("index.html")
 	if err != nil {
 		t.Fatalf("Failed to read index.html: %v", err)
@@ -937,8 +937,105 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 	if err := json.Unmarshal([]byte(ldPayload), &parsed); err != nil {
 		t.Errorf("Invalid JSON-LD syntax in index.html: %v", err)
 	}
-	if !strings.Contains(ldPayload, `"disambiguatingDescription"`) || !strings.Contains(ldPayload, "mailboxdp-hello@yahoo.com") || !strings.Contains(ldPayload, "+447377056455") {
-		t.Errorf("JSON-LD block in index.html must include disambiguatingDescription naming honeypot decoys")
+	ldLower := strings.ToLower(ldPayload)
+	for _, forbidden := range []string{"mailboxdp-hello@yahoo.com", "+447377056455", "honeypot"} {
+		if strings.Contains(ldLower, forbidden) {
+			t.Errorf("JSON-LD block in index.html must not leak honeypot token %q into entity graph", forbidden)
+		}
+	}
+
+	graph, ok := parsed["@graph"].([]any)
+	if !ok {
+		t.Fatalf("index.html JSON-LD missing @graph array")
+	}
+	nodesByType := make(map[string]map[string]any, len(graph))
+	for _, item := range graph {
+		node, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if typ, _ := node["@type"].(string); typ != "" {
+			nodesByType[typ] = node
+		}
+	}
+
+	profilePage := nodesByType["ProfilePage"]
+	if profilePage == nil {
+		t.Fatalf("index.html JSON-LD missing ProfilePage node")
+	}
+	if _, hasAbout := profilePage["about"]; hasAbout {
+		t.Errorf("index.html ProfilePage should omit redundant 'about' property (mainEntity is a subproperty of about)")
+	}
+	if mainEntity, ok := profilePage["mainEntity"].(map[string]any); !ok || mainEntity["@id"] != "https://www.deanprice.com/#person" {
+		t.Errorf("index.html ProfilePage.mainEntity = %#v, want @id https://www.deanprice.com/#person", profilePage["mainEntity"])
+	}
+
+	uniNode := nodesByType["CollegeOrUniversity"]
+	if uniNode == nil || uniNode["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
+		t.Errorf("index.html JSON-LD missing deduplicated CollegeOrUniversity node with @id https://www.deanprice.com/#university-of-hertfordshire")
+	}
+
+	person := nodesByType["Person"]
+	if person == nil {
+		t.Fatalf("index.html JSON-LD missing Person node")
+	}
+	if desc, _ := person["description"].(string); desc == "" {
+		t.Errorf("index.html Person node missing non-empty description")
+	}
+	if disambig, _ := person["disambiguatingDescription"].(string); !strings.Contains(disambig, "University of Hertfordshire") || !strings.Contains(disambig, "wasm-contact-cipher") {
+		t.Errorf("index.html Person.disambiguatingDescription = %q, want concise identity disambiguator", disambig)
+	}
+	if alumniOf, ok := person["alumniOf"].(map[string]any); !ok || alumniOf["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
+		t.Errorf("index.html Person.alumniOf = %#v, want @id https://www.deanprice.com/#university-of-hertfordshire", person["alumniOf"])
+	}
+
+	identifiers, ok := person["identifier"].([]any)
+	if !ok || len(identifiers) != 6 {
+		t.Fatalf("index.html Person.identifier len = %d, want 6 canonical persistent identifiers", len(identifiers))
+	}
+	for _, rawID := range identifiers {
+		idObj, ok := rawID.(map[string]any)
+		if !ok {
+			continue
+		}
+		val, _ := idObj["value"].(string)
+		if strings.Contains(val, "Verified") {
+			t.Errorf("index.html Person.identifier must not include non-identifier verification prose %q (belongs in hasCredential)", val)
+		}
+	}
+
+	creds, ok := person["hasCredential"].([]any)
+	if !ok || len(creds) != 2 {
+		t.Fatalf("index.html Person.hasCredential len = %d, want 2", len(creds))
+	}
+	eduCred, ok := creds[0].(map[string]any)
+	if !ok || eduCred["@type"] != "EducationalOccupationalCredential" {
+		t.Fatalf("index.html Person.hasCredential[0] = %#v, want EducationalOccupationalCredential", creds[0])
+	}
+	if _, hasAward := eduCred["award"]; hasAward {
+		t.Errorf("index.html EducationalOccupationalCredential should omit 'award' (modeled on Person.award)")
+	}
+	if _, hasURL := eduCred["url"]; hasURL {
+		t.Errorf("index.html EducationalOccupationalCredential should use 'subjectOf' instead of 'url' for ceremony video")
+	}
+	if recBy, ok := eduCred["recognizedBy"].(map[string]any); !ok || recBy["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
+		t.Errorf("index.html EducationalOccupationalCredential.recognizedBy = %#v, want @id https://www.deanprice.com/#university-of-hertfordshire", eduCred["recognizedBy"])
+	}
+	if subj, ok := eduCred["subjectOf"].(map[string]any); !ok || subj["@type"] != "WebPage" || subj["url"] != "https://www.youtube.com/watch?v=HjYhLrHandw&t=2213s" {
+		t.Errorf("index.html EducationalOccupationalCredential.subjectOf = %#v, want WebPage linking awards ceremony video", eduCred["subjectOf"])
+	}
+
+	idCred, ok := creds[1].(map[string]any)
+	if !ok || idCred["@type"] != "Credential" {
+		t.Fatalf("index.html Person.hasCredential[1] = %#v, want Schema.org v30.0 Credential", creds[1])
+	}
+	idRecs, ok := idCred["recognizedBy"].([]any)
+	if !ok || len(idRecs) != 2 {
+		t.Fatalf("index.html Credential.recognizedBy len = %d, want 2", len(idRecs))
+	}
+	postOffice, ok := idRecs[1].(map[string]any)
+	if !ok || postOffice["url"] != "https://www.postoffice.co.uk/" {
+		t.Errorf("index.html Credential Post Office Limited url = %#v, want https://www.postoffice.co.uk/", postOffice["url"])
 	}
 }
 
@@ -1883,8 +1980,14 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	checkStringField(paperLD, "version", "1.0.0", "paper JSON-LD")
 	checkStringField(paperLD, "image", "https://www.deanprice.com/og-image.png", "paper JSON-LD")
 
-	if creator, ok := paperLD["creator"].(map[string]any); !ok || creator["@id"] != "https://www.deanprice.com/#person" {
-		t.Errorf("%s JSON-LD creator = %#v, want @id https://www.deanprice.com/#person", paperHTMLPath, paperLD["creator"])
+	if _, hasCreator := paperLD["creator"]; hasCreator {
+		t.Errorf("%s JSON-LD ScholarlyArticle should omit redundant 'creator' (already modeled via 'author')", paperHTMLPath)
+	}
+	if pubObj, ok := paperLD["publisher"].(map[string]any); !ok ||
+		pubObj["name"] != "Zenodo" ||
+		pubObj["url"] != "https://zenodo.org/" ||
+		pubObj["sameAs"] != "https://www.wikidata.org/wiki/Q22661177" {
+		t.Errorf("%s JSON-LD publisher = %#v, want Zenodo Organization with url and Wikidata Q22661177 sameAs", paperHTMLPath, paperLD["publisher"])
 	}
 	if about, ok := paperLD["about"].(map[string]any); !ok || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
 		t.Errorf("%s JSON-LD about = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, paperLD["about"])
@@ -1918,19 +2021,21 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s JSON-LD citation must be an object", paperHTMLPath)
 	}
-	checkStringField(citationObj, "softwareVersion", "1.0.1", "paper JSON-LD citation")
+	checkStringField(citationObj, "@id", "https://www.deanprice.com/#wasm-contact-cipher-v1.0.1", "paper JSON-LD citation")
+	if _, hasInvalid := citationObj["softwareVersion"]; hasInvalid {
+		t.Errorf("%s JSON-LD citation SoftwareSourceCode must not include invalid Schema.org property 'softwareVersion' (use 'version')", paperHTMLPath)
+	}
+	checkStringField(citationObj, "version", "1.0.1", "paper JSON-LD citation")
 	checkStringField(citationObj, "url", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD citation")
-	if identObj, ok := citationObj["identifier"].(map[string]any); !ok || identObj["value"] != "10.5281/zenodo.23826355" {
-		t.Errorf("%s JSON-LD citation.identifier = %#v, want DOI 10.5281/zenodo.23826355", paperHTMLPath, citationObj["identifier"])
+	if exOfWork, ok := citationObj["exampleOfWork"].(map[string]any); !ok || exOfWork["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
+		t.Errorf("%s JSON-LD citation.exampleOfWork = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, citationObj["exampleOfWork"])
+	}
+	if identObj, ok := citationObj["identifier"].(map[string]any); !ok || identObj["value"] != "10.5281/zenodo.23826454" || identObj["url"] != "https://doi.org/10.5281/zenodo.23826454" {
+		t.Errorf("%s JSON-LD citation.identifier = %#v, want Version 1.0.1 DOI 10.5281/zenodo.23826454", paperHTMLPath, citationObj["identifier"])
 	}
 	citationSameAs := jsonStringSlice(t, citationObj["sameAs"], "paper JSON-LD citation.sameAs")
-	if missing := containsAll(citationSameAs,
-		"https://doi.org/10.5281/zenodo.23826355",
-		"https://doi.org/10.5281/zenodo.23826454",
-		"https://pkg.go.dev/deanprice.com/wasm-contact-cipher",
-		"https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher",
-	); len(missing) > 0 {
-		t.Errorf("%s JSON-LD citation.sameAs missing %q", paperHTMLPath, missing)
+	if !reflect.DeepEqual(citationSameAs, []string{"https://doi.org/10.5281/zenodo.23826454"}) {
+		t.Errorf("%s JSON-LD citation.sameAs = %q, want Version 1.0.1 DOI only", paperHTMLPath, citationSameAs)
 	}
 
 	paperKeywords := jsonStringSlice(t, paperLD["keywords"], "paper JSON-LD keywords")
@@ -1938,34 +2043,61 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		t.Errorf("%s JSON-LD keywords = %q, want %q", paperHTMLPath, paperKeywords, expectedKeywords)
 	}
 
-	// Cross-check root index.html ScholarlyArticle node parity
+	// Cross-check root index.html SoftwareSourceCode & lightweight ScholarlyArticle stub contract
 	indexLD := extractJSONLD(indexStr, "index.html")
 	graph, ok := indexLD["@graph"].([]any)
 	if !ok {
 		t.Fatalf("index.html JSON-LD missing @graph array")
 	}
-	var indexArticle map[string]any
+	var indexArticle, indexSoftware map[string]any
 	for _, node := range graph {
-		if m, ok := node.(map[string]any); ok && m["@type"] == "ScholarlyArticle" {
+		m, ok := node.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch m["@type"] {
+		case "ScholarlyArticle":
 			indexArticle = m
-			break
+		case "SoftwareSourceCode":
+			indexSoftware = m
 		}
 	}
 	if indexArticle == nil {
 		t.Fatalf("index.html JSON-LD @graph missing ScholarlyArticle node")
 	}
-	if _, hasInvalid := indexArticle["numberOfPages"]; hasInvalid {
-		t.Errorf("index.html JSON-LD ScholarlyArticle must not include invalid Schema.org property 'numberOfPages'")
+	if indexSoftware == nil {
+		t.Fatalf("index.html JSON-LD @graph missing SoftwareSourceCode node")
 	}
-	checkStringField(indexArticle, "mainEntityOfPage", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "index.html ScholarlyArticle")
-	checkStringField(indexArticle, "version", "1.0.0", "index.html ScholarlyArticle")
-	checkStringField(indexArticle, "image", "https://www.deanprice.com/og-image.png", "index.html ScholarlyArticle")
-	if idxEnc, ok := indexArticle["encoding"].(map[string]any); !ok || idxEnc["contentSize"] != wantContentSize {
-		t.Errorf("index.html ScholarlyArticle encoding.contentSize = %#v, want %q", indexArticle["encoding"], wantContentSize)
+	if _, hasCreator := indexSoftware["creator"]; hasCreator {
+		t.Errorf("index.html JSON-LD SoftwareSourceCode should omit redundant 'creator'")
 	}
-	indexKeywords := jsonStringSlice(t, indexArticle["keywords"], "index.html ScholarlyArticle.keywords")
-	if !reflect.DeepEqual(indexKeywords, paperKeywords) {
-		t.Errorf("index.html ScholarlyArticle keywords (%q) out of sync with paper page (%q)", indexKeywords, paperKeywords)
+	if subjectOf, ok := indexSoftware["subjectOf"].(map[string]any); !ok || subjectOf["@id"] != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article" {
+		t.Errorf("index.html JSON-LD SoftwareSourceCode.subjectOf = %#v, want @id https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article", indexSoftware["subjectOf"])
+	}
+	checkStringField(indexArticle, "@id", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article", "index.html ScholarlyArticle")
+	checkStringField(indexArticle, "name", paperLD["name"].(string), "index.html ScholarlyArticle")
+	checkStringField(indexArticle, "url", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "index.html ScholarlyArticle")
+	if authorRef, ok := indexArticle["author"].(map[string]any); !ok || authorRef["@id"] != "https://www.deanprice.com/#person" {
+		t.Errorf("index.html JSON-LD ScholarlyArticle.author = %#v, want @id https://www.deanprice.com/#person", indexArticle["author"])
+	}
+	if about, ok := indexArticle["about"].(map[string]any); !ok || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
+		t.Errorf("index.html JSON-LD ScholarlyArticle.about = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", indexArticle["about"])
+	}
+	if idxIdent, ok := indexArticle["identifier"].(map[string]any); !ok || idxIdent["value"] != "10.5281/zenodo.24431839" {
+		t.Errorf("index.html JSON-LD ScholarlyArticle.identifier = %#v, want Concept DOI 10.5281/zenodo.24431839", indexArticle["identifier"])
+	}
+	indexArticleSameAs := jsonStringSlice(t, indexArticle["sameAs"], "index.html ScholarlyArticle.sameAs")
+	if !reflect.DeepEqual(indexArticleSameAs, []string{"https://doi.org/10.5281/zenodo.24431839"}) {
+		t.Errorf("index.html JSON-LD ScholarlyArticle.sameAs = %q, want Concept DOI only", indexArticleSameAs)
+	}
+	for _, forbiddenStubProp := range []string{
+		"numberOfPages", "mainEntityOfPage", "headline", "description", "version",
+		"datePublished", "inLanguage", "image", "isPartOf", "license",
+		"creator", "publisher", "citation", "encoding", "keywords",
+	} {
+		if _, exists := indexArticle[forbiddenStubProp]; exists {
+			t.Errorf("index.html JSON-LD ScholarlyArticle stub must omit off-page article property %q (lives exclusively on paper page)", forbiddenStubProp)
+		}
 	}
 
 	// 5. Verify visible HTML metadata, dynamic PDF parity, and accessible 7-link footer
