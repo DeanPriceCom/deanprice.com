@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local `wrangler dev` testing (never commit .dev.vars).
+# In production, set these with `wrangler secret put <NAME>`.
+TWILIO_ACCOUNT_SID=AC00000000000000000000000000000000
+TWILIO_AUTH_TOKEN=replace-with-twilio-auth-token
+TWILIO_SIP_URI=sip:user@example.sip.twilio.com
+MAIL_FROM=voicemail@example.com
+MAIL_TO=owner@example.com

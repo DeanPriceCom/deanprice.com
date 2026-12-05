@@ -73,3 +73,11 @@ jobs:
       - name: Validate build script syntax
         run: bash -n scripts/build.sh
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run voicemail Worker unit tests
+        run: node --test workers/voicemail/test/index.test.js
+
