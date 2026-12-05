@@ -78,6 +78,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run voicemail Worker unit tests
-        run: node --test workers/voicemail/test/index.test.js
+      - name: Run Cloudflare Worker unit tests
+        run: |
+          node --test workers/voicemail/test/index.test.js
+          node --test workers/mta-sts/test/index.test.js
 
