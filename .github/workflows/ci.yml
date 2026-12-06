@@ -43,6 +43,13 @@ jobs:
       - name: Verify generated files were committed in sync
         run: git diff --exit-code _headers index.html 404.html
 
+      - name: Run Edge & Cloudflare Worker unit tests
+        run: >-
+          node --test
+          scripts/edge.test.mjs
+          workers/voicemail/test/index.test.js
+          workers/mta-sts/test/index.test.js
+
       - name: Run static analysis (go vet)
         run: |
           go vet ./...
@@ -128,10 +135,4 @@ jobs:
 
       - name: Validate build script syntax
         run: bash -n scripts/build.sh
-
-      - name: Run Edge & Cloudflare Worker unit tests
-        run: |
-          node --test scripts/edge.test.mjs
-          node --test workers/voicemail/test/index.test.js
-          node --test workers/mta-sts/test/index.test.js
 

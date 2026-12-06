@@ -11,33 +11,36 @@ mx: smtp.google.com
 max_age: 604800
 ```
 
-Paired DNS TXT record:
+Paired DNS TXT records (RFC 8461 MTA-STS + RFC 8460 TLS-RPT):
 
 ```text
-_mta-sts.deanprice.com  TXT  "v=STSv1; id=2026120501"
+_mta-sts.deanprice.com    TXT  "v=STSv1; id=2026120501"
+_smtp._tls.deanprice.com  TXT  "v=TLSRPTv1; rua=mailto:<tls-rpt-address>"
 ```
 
 ---
 
 ## Updating the Policy (Order Matters)
 
-Per RFC 8461, always deploy the updated HTTPS policy **before** changing the DNS TXT `id=` so sending MTAs never fetch a stale policy after observing a new ID:
+Per RFC 8461, whenever `POLICY` changes, deploy the updated HTTPS policy **before** changing the `_mta-sts.deanprice.com` DNS TXT `id=` so sending MTAs never fetch a stale policy after observing a new ID. Because the Worker serves `Cache-Control: no-store`, it is safe to bump `id=` immediately after confirming live `HTTP 200`.
 
-1. Edit `POLICY` in `src/index.js` and run tests:
+> **Note:** Worker code/header-only deploys where `POLICY` bytes do not change do **not** require bumping the `_mta-sts.deanprice.com` DNS TXT `id=`.
+
+1. Edit `POLICY` in `src/index.js` and run tests (requires Node 22+):
 
    ```powershell
    cd workers/mta-sts
    node --test
    ```
 
-2. Deploy the Worker and verify the live HTTPS endpoint returns `HTTP 200` with the new body:
+2. Deploy the Worker (requires globally installed `wrangler`) and verify the live HTTPS endpoint returns `HTTP 200` with zero redirects and the updated body:
 
    ```powershell
    wrangler deploy
    curl.exe -sSi https://mta-sts.deanprice.com/.well-known/mta-sts.txt
    ```
 
-3. Bump the `id=` value (e.g. `YYYYMMDDNN`) in the `_mta-sts.deanprice.com` DNS TXT record (via Cloudflare Dashboard or `cf dns records edit`).
+3. Bump the `id=` value (e.g. `YYYYMMDDNN`) in the `_mta-sts.deanprice.com` DNS TXT record (via Cloudflare Dashboard or optionally `cf dns records edit`).
 
 ---
 
@@ -46,13 +49,23 @@ Per RFC 8461, always deploy the updated HTTPS policy **before** changing the DNS
 Because `max_age` is `604800` (7 days), sending mail servers may cache the `mx: smtp.google.com` requirement for up to 7 days.
 
 Before changing `deanprice.com` MX records away from `smtp.google.com`:
-1. Either add the new `mx:` host(s) alongside `smtp.google.com` (or switch `mode: testing` / lower `max_age`), deploy the Worker, and bump `_mta-sts.deanprice.com` `id=`.
-2. Wait at least one full `max_age` window (7 days) before switching DNS MX records.
-3. After migration completes cleanly in TLS-RPT reports, remove the old `mx:` entry, restore `mode: enforce` and `max_age: 604800`, deploy, and bump `id=` again.
+1. **Preferred (zero TLS downgrade window):** Add the new `mx:` host(s) alongside `smtp.google.com` while keeping `mode: enforce`, deploy the Worker, and bump `_mta-sts.deanprice.com` `id=`. *(Fallback only if destination MX hostnames are not finalized: temporarily switch to `mode: testing`, optionally lowering `max_age` to shorten later transitions.)*
+2. Wait at least one full previous `max_age` window (7 days) before switching DNS MX records.
+3. After switching DNS MX records, wait for the old MX record's DNS TTL to drain and confirm clean delivery to the new MX in TLS-RPT reports. Then remove the old `mx:` entry, ensure `mode: enforce` and `max_age: 604800`, deploy, and bump `id=` again.
+
+---
+
+## Cloudflare Zone Prerequisites
+
+* **Always Use HTTPS & TLS 1.2+:** Enabled on `deanprice.com` (RFC 8461 §3.3 requires HTTPS with TLS 1.2+ and valid certificates).
+* **No Redirects:** Ensure no Redirect Rules or Bulk Redirects match `https://mta-sts.deanprice.com/.well-known/mta-sts.txt` (sending MTAs must not follow HTTP `3xx` redirects).
+* **WAF / Bot Fight Mode:** Exempt `mta-sts.deanprice.com` from managed/JS challenges so automated sending MTAs never receive HTML `403` challenges.
 
 ---
 
 ## Local Testing
+
+Requires Node 22+ and globally installed `wrangler`:
 
 ```powershell
 cd workers/mta-sts
