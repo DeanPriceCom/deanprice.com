@@ -223,6 +223,23 @@ func TestHandleRootHTML_AliasHosts(t *testing.T) {
 			}
 		})
 	}
+
+	nonAliasHosts := []string{
+		"www.preview.deanprice-com.pages.dev",
+		"a.b.deanprice-com.pages.dev",
+		".deanprice-com.pages.dev",
+		"fake-deanprice-com.pages.dev",
+		"sub.deanprice.uk",
+		"sub.deanprice.tr",
+		"sub.deanprice.ie",
+		"deanprice.com",
+		"www.deanprice.com",
+	}
+	for _, host := range nonAliasHosts {
+		if isAliasHost(host) {
+			t.Errorf("isAliasHost(%q) = true, want false", host)
+		}
+	}
 }
 
 func TestNewDevHandler_RobotsTxt(t *testing.T) {

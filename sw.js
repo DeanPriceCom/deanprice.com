@@ -28,14 +28,38 @@ function reportSWError(type, detail) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) => {
-      console.log('[Service Worker] Caching core assets');
-      return cache.addAll(ASSETS_TO_CACHE);
-    }).then(() => self.skipWaiting())
-    .catch((err) => {
-      reportSWError('sw_install_failure', err && err.message || String(err));
-      throw err;
-    })
+    Promise.all(
+      ASSETS_TO_CACHE.map((asset) =>
+        fetch(asset)
+          .catch((fetchErr) => {
+            throw new Error(fetchErr && fetchErr.message || String(fetchErr));
+          })
+          .then((response) => {
+            if (response.redirected) {
+              throw new Error(`Refusing to precache redirected response for ${asset}`);
+            }
+            if (!response.ok || response.status === 206) {
+              const httpErr = new Error(`Failed to precache ${asset}: HTTP ${response.status}`);
+              httpErr.isHttpError = true;
+              throw httpErr;
+            }
+            return [asset, response];
+          })
+      )
+    )
+      .then((entries) =>
+        caches.open(STATIC_CACHE).then((cache) => {
+          console.log('[Service Worker] Caching core assets');
+          return Promise.all(entries.map(([asset, response]) => cache.put(asset, response)));
+        })
+      )
+      .then(() => self.skipWaiting())
+      .catch((err) => {
+        if (err && err.isHttpError) {
+          reportSWError('sw_install_failure', err.message);
+        }
+        throw err;
+      })
   );
 });
 

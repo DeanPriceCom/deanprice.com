@@ -348,6 +348,19 @@
             margin: 0 0 14px;
         }
 
+        article ul {
+            margin: 0 0 14px;
+            padding-left: 22px;
+        }
+
+        article li {
+            margin-bottom: 8px;
+        }
+
+        article li:last-child {
+            margin-bottom: 0;
+        }
+
         a {
             color: var(--accent);
             text-underline-offset: 2px;
@@ -592,6 +605,15 @@
                         </tbody>
                     </table>
                 </div>
+
+                <h2>Implementation Evolution &amp; Errata (Post-v1.0.0)</h2>
+                <p>The downloadable Version 1.0.0 PDF above is preserved bit-identical to the archival Zenodo deposit (<a href="https://doi.org/10.5281/zenodo.24431840" rel="noopener">10.5281/zenodo.24431840</a>) as a point-in-time November 2026 snapshot. Subsequent hardening in the live <code>deanprice.com</code> repository introduced the following post-publication refinements:</p>
+                <ul>
+                    <li><strong>Crawler &amp; LLM decoy disambiguation (Section 2, Page 1):</strong> Static decoy disambiguation lives in HTML source comments and <code>/llms.txt</code> / <code>/llms-full.txt</code> rather than inside <code>Schema.org Person.disambiguatingDescription</code>, keeping structured JSON-LD free of decoy tokens.</li>
+                    <li><strong>Compile-time dev-host stripping &amp; preview placeholders (Section 3.2, Page 2):</strong> Local, private IPv4 (<code>isPrivateIPv4</code>), and Tailscale host authorization moved behind opt-in <code>-tags dev</code> (<code>hosts_dev.go</code>). Production (<code>!dev</code>) builds strip dev hosts at compile time and return synthetic <code>internal/defaults</code> placeholders on <code>deanprice-com.pages.dev</code> and single-label preview subdomains without touching production ciphertexts.</li>
+                    <li><strong>Production binary footprint &amp; CI V8 verification (Sections 4 &amp; 6, Pages 3&ndash;4):</strong> Post-v1.0.0 hardening shifted the production <code>wasm-opt -Oz</code> footprint slightly (~41.8 KiB) and expanded CI with automated V8 WebAssembly instantiation tests across Binaryen-optimized production, canary-secret, and <code>-tags dev</code> binaries.</li>
+                    <li><strong>Cipher domain separation roadmap (Section 3.1, Page 2):</strong> Production <code>deanprice.com</code> invokes <code>wasm-contact-cipher</code> v1.0.1 exclusively with fixed, disjoint <code>(event, nonce)</code> tuples per ciphertext; length-delimited <code>MixString</code> folding is reserved for a coordinated upstream v2.0.0 release.</li>
+                </ul>
 
                 <h2>Publication Metadata</h2>
                 <dl>

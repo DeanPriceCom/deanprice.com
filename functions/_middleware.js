@@ -98,16 +98,27 @@ Disallow: /
 `;
 
 const PRIVATE_IPV4_REGEX = /^(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})$/;
+const PAGES_DEV_ROOT = "deanprice-com.pages.dev";
+const PAGES_DEV_SUFFIX = ".deanprice-com.pages.dev";
+
+function isPagesDevHost(hostname) {
+  if (hostname === PAGES_DEV_ROOT) return true;
+  if (hostname.length <= PAGES_DEV_SUFFIX.length || !hostname.endsWith(PAGES_DEV_SUFFIX)) {
+    return false;
+  }
+  const prefix = hostname.slice(0, -PAGES_DEV_SUFFIX.length);
+  return prefix.length > 0 && !prefix.includes(".");
+}
 
 export async function onRequest(context) {
   const url = new URL(context.request.url);
   const hostname = url.hostname.toLowerCase();
+  const isPagesDev = isPagesDevHost(hostname);
   const cleanHost = hostname.replace(/^www\./, "");
   const isAliasDomain = cleanHost === "deanprice.uk" ||
                         cleanHost === "deanprice.tr" ||
                         cleanHost === "deanprice.ie" ||
-                        cleanHost === "deanprice-com.pages.dev" ||
-                        cleanHost.endsWith(".deanprice-com.pages.dev");
+                        isPagesDev;
 
   // Dynamic /robots.txt handling for alias domains vs primary .com
   if (url.pathname === "/robots.txt") {
@@ -137,8 +148,7 @@ export async function onRequest(context) {
                          hostname === "::1" ||
                          hostname === "[::1]" ||
                          hostname === "" ||
-                         hostname === "deanprice-com.pages.dev" ||
-                         hostname.endsWith(".deanprice-com.pages.dev") ||
+                         isPagesDev ||
                          hostname.endsWith(".local") ||
                          hostname.endsWith(".lan") ||
                          hostname.endsWith(".ts.net") ||

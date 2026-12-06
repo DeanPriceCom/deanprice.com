@@ -28,6 +28,8 @@ go.work.sum
 data.go
 internal/contact/data.go
 main.wasm
+main.dev.wasm
+main.canary.wasm
 
 # CUSTOM: Build distribution & toolchains
 dist/

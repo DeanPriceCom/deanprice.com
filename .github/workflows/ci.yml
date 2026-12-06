@@ -22,6 +22,11 @@ jobs:
           go-version: '1.24'
           cache: false
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Verify code formatting (gofmt -s)
         run: |
           UNFORMATTED=$(git ls-files -- '*.go' | xargs -r gofmt -s -l)
@@ -53,33 +58,80 @@ jobs:
         with:
           tinygo-version: '0.41.1'
 
-      - name: Verify TinyGo WebAssembly compilation, sub-50 KB budget, DCE hardening, wasm_exec.js parity & dist assembly
+      - name: Verify TinyGo WebAssembly compilation, sub-50 KB budget, Binaryen wasm-opt, DCE hardening, V8 runtime & dist assembly
         run: |
+          set -euo pipefail
+
+          cleanup() {
+            rc=$?
+            rm -f internal/contact/data.go main.wasm main.dev.wasm main.canary.wasm
+            rm -rf dist
+            exit "$rc"
+          }
+          trap cleanup EXIT
+
           sed 's/this\._goRefCounts?\.\[id\]/this._goRefCounts \&\& this._goRefCounts[id]/' "$(tinygo env TINYGOROOT)/targets/wasm_exec.js" | diff -u --strip-trailing-cr - wasm_exec.js
+
+          BINARYEN_VERSION="version_126"
+          BINARYEN_SHA256="e487e0eac1f02a6739816c617270b033e5d3f8ca90439301fd0286460322fd76"
+          BINARYEN_DIR="${RUNNER_TEMP}/binaryen"
+          mkdir -p "${BINARYEN_DIR}"
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" -o "${BINARYEN_DIR}/binaryen.tar.gz"
+          echo "${BINARYEN_SHA256}  ${BINARYEN_DIR}/binaryen.tar.gz" | sha256sum -c -
+          tar -xzf "${BINARYEN_DIR}/binaryen.tar.gz" -C "${BINARYEN_DIR}"
+          WASM_OPT="${BINARYEN_DIR}/binaryen-${BINARYEN_VERSION}/bin/wasm-opt"
+
+          # 1. Production (!dev) build with default data, Binaryen -Oz, budget/DCE checks & dist assembly
           tinygo build -opt=z -no-debug -panic=trap -target wasm -o main.wasm .
+          "${WASM_OPT}" -Oz --strip-debug --strip-dwarf --strip-producers -o main.wasm main.wasm
           WASM_BYTES=$(wc -c < main.wasm)
-          echo "Compiled main.wasm size: ${WASM_BYTES} bytes"
+          echo "Compiled production main.wasm size (post wasm-opt -Oz): ${WASM_BYTES} bytes"
           if [ "$WASM_BYTES" -le 0 ] || [ "$WASM_BYTES" -gt 51200 ]; then
             echo "::error::main.wasm size (${WASM_BYTES} bytes) exceeds 50 KB (51200 bytes) micro-WASM budget!"
             exit 1
           fi
-          tinygo build -tags dev -opt=z -no-debug -panic=trap -target wasm -o main.dev.wasm .
-          grep -aFq 'localhost' main.dev.wasm
           ! grep -aEq 'localhost|127\.0\.0\.1|\.local|\.lan|\.ts\.net' main.wasm
-          rm -f main.dev.wasm
           go run ./tools -task=dist
-          rm -rf main.wasm dist
+
+          # 2. Canary-secret (!dev) + -tags dev builds (single source of truth for synthetic canary values)
+          CANARY_SEED="0xfedcba9876543210"
+          CANARY_EMAIL="canary@example.invalid"
+          CANARY_PHONE_GB="+447700900111"
+          CANARY_PHONE_IE="+353877000111"
+          CANARY_PHONE_TR="+905320000111"
+
+          PRODUCTION=1 \
+          SECRET_SEED="${CANARY_SEED}" \
+          SECRET_EMAIL="${CANARY_EMAIL}" \
+          SECRET_PHONE_GB="${CANARY_PHONE_GB}" \
+          SECRET_PHONE_IE="${CANARY_PHONE_IE}" \
+          SECRET_PHONE_TR="${CANARY_PHONE_TR}" \
+            go run ./tools -task=data
+
+          tinygo build -opt=z -no-debug -panic=trap -target wasm -o main.canary.wasm .
+          "${WASM_OPT}" -Oz --strip-debug --strip-dwarf --strip-producers -o main.canary.wasm main.canary.wasm
+
+          # Build -tags dev WHILE canary data.go is on disk to prove //go:build !dev blocks canary secrets
+          tinygo build -tags dev -opt=z -no-debug -panic=trap -target wasm -o main.dev.wasm .
+          "${WASM_OPT}" -Oz --strip-debug --strip-dwarf --strip-producers -o main.dev.wasm main.dev.wasm
+          grep -aFq 'localhost' main.dev.wasm
+
+          # 3. Real V8 runtime verification across production, canary, and dev binaries
+          WASM_PROD_PATH=main.wasm \
+          WASM_CANARY_PATH=main.canary.wasm \
+          WASM_DEV_PATH=main.dev.wasm \
+          CANARY_EMAIL="${CANARY_EMAIL}" \
+          CANARY_PHONE_GB="${CANARY_PHONE_GB}" \
+          CANARY_PHONE_IE="${CANARY_PHONE_IE}" \
+          CANARY_PHONE_TR="${CANARY_PHONE_TR}" \
+            node --test scripts/wasm-runtime.test.mjs
 
       - name: Validate build script syntax
         run: bash -n scripts/build.sh
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Run Cloudflare Worker unit tests
+      - name: Run Edge & Cloudflare Worker unit tests
         run: |
+          node --test scripts/edge.test.mjs
           node --test workers/voicemail/test/index.test.js
           node --test workers/mta-sts/test/index.test.js
 

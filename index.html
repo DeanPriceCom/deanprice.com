@@ -728,10 +728,12 @@
 
         window.addEventListener('unhandledrejection', function (event) {
             var reason = event.reason && (event.reason.message || event.reason.stack) || String(event.reason);
-            if (!reason || reason.indexOf('extension:') !== -1) return;
+            var stack = event.reason && event.reason.stack ? String(event.reason.stack) : null;
+            if (!reason || reason.indexOf('extension:') !== -1 || (stack && stack.indexOf('extension:') !== -1)) return;
             sendReport({
                 type: 'unhandled_rejection',
                 reason: reason,
+                stack: stack,
                 url: window.location.pathname,
                 ts: Date.now()
             });
@@ -824,8 +826,10 @@
             }
         } catch (_) { }
         var isBot = Boolean(navigator.webdriver) || hasHeadlessBrand || /googlebot|google-inspectiontool|google-agent|google-lens|gemini-deep-research|google-(gemininotebook|notebooklm|cloudvertexbot)|googleother|chrome-lighthouse|google-read-aloud|bravebot|bingbot|yandexbot|baiduspider|duck(duck|assist)bot|seznambot|sogou.*spider|yeti|slurp|naverbot|bytespider|amazonbot|youbot|ccbot|ai2bot|gptbot|chatgpt-user|oai-searchbot|grokbot|grok-web|xai-(grok|bot|searchbot)|cohere-ai|anthropic-ai|claudebot|claude-user|claude-searchbot|claude-web|perplexity(bot|-user)|mistralai-(user|index)|meta-(external(agent|fetcher)|webindexer)|deepseekbot|applebot|ahrefsbot|semrushbot|dotbot|headlesschrome|screaming frog|ptst|gtmetrix/i.test(navigator.userAgent);
-        var supportsWasmUnsafeEval = typeof Array.prototype.findLast === "function" &&
-            Boolean(window.CSS && typeof window.CSS.supports === "function" && window.CSS.supports("overscroll-behavior", "contain"));
+        var supportsWasmUnsafeEval =
+            Boolean(window.CSS && typeof window.CSS.supports === "function" && window.CSS.supports("overscroll-behavior", "contain")) &&
+            (typeof Array.prototype.findLast === "function" ||
+                (typeof TransformStream === "function" && typeof AbortSignal === "function" && typeof AbortSignal.timeout === "function"));
 
         // 1. Preview mode check runs FIRST (enables automated test inspection regardless of navigator.webdriver)
         if (activeShield) {
@@ -877,15 +881,20 @@
                             triggerShield('blocked');
                         });
 
+                        var expectedPrefixes = {
+                            email: 'mailto:',
+                            phone: 'tel:',
+                            whatsapp: 'https://wa.me/'
+                        };
                         var validCount = 0;
                         contactChannels.forEach(function (channel) {
                             var elements = document.querySelectorAll('[data-contact="' + channel + '"]');
                             var resolved = (typeof window.getWasmContact === 'function') ? window.getWasmContact(channel) : null;
-                            var isValid = resolved && (
-                                resolved.indexOf('mailto:') === 0 ||
-                                resolved.indexOf('tel:') === 0 ||
-                                resolved.indexOf('https://wa.me/') === 0
-                            );
+                            var expectedPrefix = expectedPrefixes[channel];
+                            var isValid = typeof resolved === 'string' &&
+                                Boolean(expectedPrefix) &&
+                                resolved.indexOf(expectedPrefix) === 0 &&
+                                resolved.length > expectedPrefix.length;
                             if (isValid) {
                                 validCount++;
                                 elements.forEach(function (el) {
@@ -927,10 +936,7 @@
                                 ts: Date.now()
                             });
                         }
-                        var shieldReason = (isCodegenBlocked && !supportsWasmUnsafeEval)
-                            ? 'legacy'
-                            : 'blocked';
-                        triggerShield(shieldReason);
+                        triggerShield('blocked');
                     });
                 } catch (criticalError) {
                     var critMsg = criticalError && criticalError.message || String(criticalError);

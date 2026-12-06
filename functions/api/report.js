@@ -75,34 +75,117 @@ function isWebhookRateLimited() {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KNOWN_EXTENSION_POLICIES = /^(?:AGPolicy|goog#html|lit-html|emscripten#workerPolicy|adblock|nordpass|bitwarden|lastpass|react-devtools)/i;
 
+const PAGES_DEV_ROOT = "deanprice-com.pages.dev";
+const PAGES_DEV_SUFFIX = ".deanprice-com.pages.dev";
+const PERMISSION_STORAGE_NOISE_REGEX = /denied permission|securityerror|operation is insecure|access to storage is not allowed|the operation is not supported|quotaexceedederror|invalidstateerror/i;
+const TRANSIENT_NETWORK_NOISE_REGEX = /failed to fetch|networkerror|load failed|aborterror/i;
+
+function isPagesDevHost(host) {
+  if (!host || typeof host !== "string") return false;
+  const h = host.toLowerCase().trim();
+  if (h === PAGES_DEV_ROOT) return true;
+  if (h.length <= PAGES_DEV_SUFFIX.length || !h.endsWith(PAGES_DEV_SUFFIX)) return false;
+  const prefix = h.slice(0, -PAGES_DEV_SUFFIX.length);
+  return prefix.length > 0 && !prefix.includes(".");
+}
+
+function isCanonicalHost(host) {
+  if (!host || typeof host !== "string") return false;
+  const cleanHost = host.toLowerCase().trim().replace(/^www\./, "");
+  return (
+    cleanHost === "deanprice.com" ||
+    cleanHost === "deanprice.uk" ||
+    cleanHost === "deanprice.tr" ||
+    cleanHost === "deanprice.ie"
+  );
+}
+
+function isLoopbackHost(host) {
+  if (!host || typeof host !== "string") return false;
+  const h = host.toLowerCase().trim();
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+function isFirstPartyHttpsOrigin(parsed) {
+  if (!parsed || parsed.protocol !== "https:" || parsed.port !== "") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  return isCanonicalHost(host) || isPagesDevHost(host);
+}
+
+function isAllowedCorsOrigin(origin) {
+  if (!origin || typeof origin !== "string") return false;
+  if (!/^https?:\/\//i.test(origin)) return false;
+
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin) return false;
+    if (parsed.username || parsed.password) return false;
+    if (isFirstPartyHttpsOrigin(parsed)) return true;
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function isFirstPartySource(filename) {
   if (!filename || typeof filename !== "string") return false;
   if (filename.startsWith("/") && !filename.startsWith("//")) return true;
   if (!/^https?:\/\//i.test(filename)) return false;
 
   try {
-    const host = new URL(filename).hostname.toLowerCase();
-    const cleanHost = host.replace(/^www\./, "");
-    return (
-      cleanHost === "deanprice.com" ||
-      cleanHost === "deanprice.uk" ||
-      cleanHost === "deanprice.tr" ||
-      cleanHost === "deanprice.ie" ||
-      cleanHost === "deanprice-com.pages.dev" ||
-      cleanHost.endsWith(".deanprice-com.pages.dev") ||
-      host === "localhost" ||
-      host === "127.0.0.1" ||
-      host === "::1" ||
-      host === "[::1]"
-    );
+    const parsed = new URL(filename);
+    if (parsed.username || parsed.password) return false;
+    if (isFirstPartyHttpsOrigin(parsed)) return true;
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
 }
 
+function hasFirstPartyStackOrigin(stack) {
+  const stackStr = asString(stack);
+  if (!stackStr) return false;
+
+  const lines = stackStr.split(/\r\n?|\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    let candidate = "";
+    const v8Match = line.match(/^at\s+(?:async\s+)?(?:[^(]*\()?(https:\/\/[^\s)]+)/i);
+    if (v8Match) {
+      candidate = v8Match[1];
+    } else {
+      const geckoMatch = line.match(/^(?:(?:global|module|eval)\s+code|[^\s@]*)@(https:\/\/[^\s)]+)/i);
+      if (geckoMatch) {
+        candidate = geckoMatch[1];
+      } else if (/^https:\/\//i.test(line)) {
+        const bareMatch = line.match(/^(https:\/\/[^\s)]+)/i);
+        if (bareMatch) candidate = bareMatch[1];
+      }
+    }
+
+    if (!candidate) continue;
+
+    const locMatch = candidate.match(/^(https:\/\/[^\s)]+?)(?::\d+){1,2}$/i);
+    if (!locMatch) continue;
+
+    try {
+      const parsed = new URL(locMatch[1]);
+      if (isFirstPartyHttpsOrigin(parsed)) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed frame URLs
+    }
+  }
+  return false;
+}
+
 function resolveCorsOrigin(request) {
   const origin = request.headers.get("origin");
-  if (origin && isFirstPartySource(origin)) {
+  if (origin && isAllowedCorsOrigin(origin)) {
     return origin;
   }
   return "https://www.deanprice.com";
@@ -176,8 +259,6 @@ function isExtensionOrNoise(filename, message, blockedURI, stack, sample, direct
       s.includes("extension:") ||
       s.includes("cloudflareinsights.com") ||
       s.includes(":2096") ||
-      /denied permission|SecurityError|operation is insecure|access to storage is not allowed|the operation is not supported/i.test(s) ||
-      /failed to fetch|networkerror|load failed|aborterror/i.test(s) ||
       (s.includes("wasm_exec.js") && /unexpected token/i.test(s))
     ) {
       return true;
@@ -348,9 +429,36 @@ function normalizeReports(rawJson, clientInfo = {}) {
 
     if (isExtensionOrNoise(filename, resolvedMessage, url, stack)) return reports;
     if (resolvedType === "unknown_error" && resolvedMessage === "Unknown error" && !stack) return reports;
-    if (resolvedType === "sw_registration_failure" && /rejected|not supported|security|trustedscripturl|trusted types/i.test(resolvedMessage)) return reports;
+    if (resolvedType === "sw_registration_failure" && (
+      /rejected|not supported|security|trustedscripturl|trusted types/i.test(resolvedMessage) ||
+      PERMISSION_STORAGE_NOISE_REGEX.test(resolvedMessage) ||
+      TRANSIENT_NETWORK_NOISE_REGEX.test(resolvedMessage)
+    )) return reports;
+    if (resolvedType === "sw_install_failure" && (
+      PERMISSION_STORAGE_NOISE_REGEX.test(resolvedMessage) ||
+      TRANSIENT_NETWORK_NOISE_REGEX.test(resolvedMessage)
+    )) return reports;
     if (resolvedType === "unhandled_rejection" && /^rejected$/i.test(resolvedMessage.trim())) return reports;
     if (resolvedType === "wasm_codegen_blocked" && isLegacyWasmClient) return reports;
+    if (resolvedType === "wasm_hydration_error" && TRANSIENT_NETWORK_NOISE_REGEX.test(resolvedMessage)) return reports;
+
+    const isExemptFirstPartyDiag =
+      resolvedType === "wasm_hydration_error" ||
+      resolvedType === "wasm_codegen_blocked" ||
+      resolvedType === "sw_registration_failure" ||
+      resolvedType === "sw_install_failure";
+
+    if (!isExemptFirstPartyDiag) {
+      const hasFirstPartyOrigin = isFirstPartySource(filename) || hasFirstPartyStackOrigin(stack);
+      if (!hasFirstPartyOrigin && (
+        PERMISSION_STORAGE_NOISE_REGEX.test(resolvedMessage) ||
+        TRANSIENT_NETWORK_NOISE_REGEX.test(resolvedMessage) ||
+        PERMISSION_STORAGE_NOISE_REGEX.test(stack) ||
+        TRANSIENT_NETWORK_NOISE_REGEX.test(stack)
+      )) {
+        return reports;
+      }
+    }
 
     let severity = "red";
     if (resolvedType === "unhandled_rejection") {
@@ -375,12 +483,18 @@ function normalizeReports(rawJson, clientInfo = {}) {
 }
 
 function sanitizeInlineCode(str, maxLen) {
-  const s = asString(str).replace(/`/g, "'").replace(/[\r\n]+/g, " ");
+  const s = asString(str)
+    .replace(/[\x00-\x1f\x7f]+/g, " ")
+    .replace(/`/g, "'")
+    .trim();
   return truncate(s, maxLen);
 }
 
 function sanitizeCodeBlock(str, maxLen) {
-  const s = asString(str).replace(/```/g, "'''");
+  const s = asString(str)
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+    .replace(/```/g, "'''");
   return truncate(s, maxLen);
 }
 
@@ -433,9 +547,10 @@ async function sendDiscordNotification(webhookUrl, report) {
 
   const payload = {
     username: "DeanPrice.com Sentinel",
+    allowed_mentions: { parse: [] },
     embeds: [
       {
-        title: `${icon} ${truncate(report.message, 250)}`,
+        title: `${icon} ${sanitizeInlineCode(report.message, 248)}`,
         color: color,
         fields: fields,
         timestamp: new Date().toISOString(),
@@ -477,7 +592,7 @@ export async function onRequestPost(context) {
 
   // 2. Non-Standard Port Firewall with Localhost Exemption
   const reqUrl = new URL(request.url);
-  const isLocal = reqUrl.hostname === "localhost" || reqUrl.hostname === "127.0.0.1" || reqUrl.hostname === "::1";
+  const isLocal = isLoopbackHost(reqUrl.hostname);
   if (!isLocal && reqUrl.port && reqUrl.port !== "80" && reqUrl.port !== "443") {
     return new Response(null, { status: 204, headers: responseHeaders });
   }

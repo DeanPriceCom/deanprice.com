@@ -115,15 +115,30 @@ User-agent: *
 Disallow: /
 `
 
+func isPagesDevHost(host string) bool {
+	if host == "deanprice-com.pages.dev" {
+		return true
+	}
+	const suffix = ".deanprice-com.pages.dev"
+	if len(host) <= len(suffix) || !strings.HasSuffix(host, suffix) {
+		return false
+	}
+	prefix := host[:len(host)-len(suffix)]
+	return len(prefix) > 0 && strings.IndexByte(prefix, '.') < 0
+}
+
 func isAliasHost(host string) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	host = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(host)), "www.")
-	return host == "deanprice.uk" ||
-		host == "deanprice.tr" ||
-		host == "deanprice.ie" ||
-		host == "deanprice-com.pages.dev" || strings.HasSuffix(host, ".deanprice-com.pages.dev")
+	normalized := strings.ToLower(strings.TrimSpace(host))
+	if isPagesDevHost(normalized) {
+		return true
+	}
+	clean := strings.TrimPrefix(normalized, "www.")
+	return clean == "deanprice.uk" ||
+		clean == "deanprice.tr" ||
+		clean == "deanprice.ie"
 }
 
 func extractCountry(r *http.Request) string {
