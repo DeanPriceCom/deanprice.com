@@ -7,14 +7,17 @@ A zero-dependency Cloudflare Worker serving the RFC 8461 MTA-STS policy for `dea
 ```text
 version: STSv1
 mode: enforce
-mx: smtp.google.com
+mx: aspmx.l.google.com
+mx: *.aspmx.l.google.com
 max_age: 604800
 ```
+
+* `aspmx.l.google.com` and `*.aspmx.l.google.com` cover Google Workspace's 5-record MX set (`aspmx.l.google.com` and `alt1`–`alt4.aspmx.l.google.com`; RFC 8461 wildcards match a single leftmost label).
 
 Paired DNS TXT records (RFC 8461 MTA-STS + RFC 8460 TLS-RPT):
 
 ```text
-_mta-sts.deanprice.com    TXT  "v=STSv1; id=2026120501"
+_mta-sts.deanprice.com    TXT  "v=STSv1; id=2026121301"
 _smtp._tls.deanprice.com  TXT  "v=TLSRPTv1; rua=mailto:<tls-rpt-address>"
 ```
 
@@ -46,10 +49,10 @@ Per RFC 8461, whenever `POLICY` changes, deploy the updated HTTPS policy **befor
 
 ## Changing Mail Providers (MX Migration)
 
-Because `max_age` is `604800` (7 days), sending mail servers may cache the `mx: smtp.google.com` requirement for up to 7 days.
+Because `max_age` is `604800` (7 days), sending mail servers may cache the current `mx:` host requirements for up to 7 days.
 
-Before changing `deanprice.com` MX records away from `smtp.google.com`:
-1. **Preferred (zero TLS downgrade window):** Add the new `mx:` host(s) alongside `smtp.google.com` while keeping `mode: enforce`, deploy the Worker, and bump `_mta-sts.deanprice.com` `id=`. *(Fallback only if destination MX hostnames are not finalized: temporarily switch to `mode: testing`, optionally lowering `max_age` to shorten later transitions.)*
+Before changing `deanprice.com` MX records away from the current `mx:` host(s):
+1. **Preferred (zero TLS downgrade window):** Add the new `mx:` host(s) alongside the existing `mx:` host(s) while keeping `mode: enforce`, deploy the Worker, and bump `_mta-sts.deanprice.com` `id=`. *(Fallback only if destination MX hostnames are not finalized: temporarily switch to `mode: testing`, optionally lowering `max_age` to shorten later transitions.)*
 2. Wait at least one full previous `max_age` window (7 days) before switching DNS MX records.
 3. After switching DNS MX records, wait for the old MX record's DNS TTL to drain and confirm clean delivery to the new MX in TLS-RPT reports. Then remove the old `mx:` entry, ensure `mode: enforce` and `max_age: 604800`, deploy, and bump `id=` again.
 

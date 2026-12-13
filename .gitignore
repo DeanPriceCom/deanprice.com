@@ -38,5 +38,6 @@ tinygo/
 binaryen*/
 *.tar.gz
 
-# CUSTOM: Cloudflare Wrangler cache & state
+# CUSTOM: Cloudflare CLI & Wrangler cache & state
+.cloudflare/
 .wrangler/

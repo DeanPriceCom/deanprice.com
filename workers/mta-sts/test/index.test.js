@@ -7,6 +7,20 @@ const HSTS_HEADER = 'max-age=31536000; includeSubDomains; preload';
 const MX_PATTERN_RE =
   /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
+const EXPECTED_POLICY =
+  'version: STSv1\r\nmode: enforce\r\nmx: aspmx.l.google.com\r\nmx: *.aspmx.l.google.com\r\nmax_age: 604800\r\n';
+const EXPECTED_POLICY_LENGTH = String(new TextEncoder().encode(EXPECTED_POLICY).byteLength);
+
+function matchesRfc8461Mx(pattern, host) {
+  const normalizedPattern = pattern.toLowerCase();
+  const normalizedHost = host.toLowerCase();
+  if (normalizedPattern.startsWith('*.')) {
+    const firstDot = normalizedHost.indexOf('.');
+    return firstDot > 0 && normalizedHost.slice(firstDot + 1) === normalizedPattern.slice(2);
+  }
+  return normalizedHost === normalizedPattern;
+}
+
 function assertDefensiveHeaders(res, { expectHsts = true } = {}) {
   assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8');
   assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -23,14 +37,12 @@ describe('workers/mta-sts', () => {
     const res = await worker.fetch(new Request(POLICY_URL, { method: 'GET' }));
     assert.equal(res.status, 200);
     assertDefensiveHeaders(res, { expectHsts: true });
-    assert.equal(res.headers.get('content-length'), '69');
+    assert.equal(res.headers.get('content-length'), EXPECTED_POLICY_LENGTH);
+    assert.equal(res.headers.get('content-length'), '98');
 
     const body = await res.text();
     assert.equal(body, POLICY);
-    assert.equal(
-      body,
-      'version: STSv1\r\nmode: enforce\r\nmx: smtp.google.com\r\nmax_age: 604800\r\n',
-    );
+    assert.equal(body, EXPECTED_POLICY);
   });
 
   it('HEAD /.well-known/mta-sts.txt matches GET headers with an empty body', async () => {
@@ -39,7 +51,7 @@ describe('workers/mta-sts', () => {
 
     assert.equal(headRes.status, 200);
     assertDefensiveHeaders(headRes, { expectHsts: true });
-    assert.equal(headRes.headers.get('content-length'), '69');
+    assert.equal(headRes.headers.get('content-length'), EXPECTED_POLICY_LENGTH);
     assert.deepEqual([...headRes.headers.entries()], [...getRes.headers.entries()]);
     assert.equal(await headRes.text(), '');
   });
@@ -55,7 +67,7 @@ describe('workers/mta-sts', () => {
       const res = await worker.fetch(new Request(url, { method: 'GET' }));
       assert.equal(res.status, 200, `expected 200 for ${url}`);
       assertDefensiveHeaders(res, { expectHsts: false });
-      assert.equal(res.headers.get('content-length'), '69');
+      assert.equal(res.headers.get('content-length'), EXPECTED_POLICY_LENGTH);
     }
   });
 
@@ -94,6 +106,34 @@ describe('workers/mta-sts', () => {
     assert.match(rawMaxAge, /^\d{1,10}$/, 'max_age must be 1-10 ASCII digits');
     const maxAge = Number(rawMaxAge);
     assert.ok(maxAge > 0 && maxAge <= 31557600);
+
+    const allowedHosts = [
+      'aspmx.l.google.com',
+      'alt1.aspmx.l.google.com',
+      'alt2.aspmx.l.google.com',
+      'alt3.aspmx.l.google.com',
+      'alt4.aspmx.l.google.com',
+    ];
+    for (const host of allowedHosts) {
+      assert.ok(
+        mxValues.some((pattern) => matchesRfc8461Mx(pattern, host)),
+        `policy must allow Google MX host ${host}`,
+      );
+    }
+
+    const disallowedHosts = [
+      'smtp.google.com',
+      'evil.example.com',
+      'foo.alt1.aspmx.l.google.com',
+      'l.google.com',
+      'mail.google.com',
+    ];
+    for (const host of disallowedHosts) {
+      assert.ok(
+        !mxValues.some((pattern) => matchesRfc8461Mx(pattern, host)),
+        `policy must not allow unrelated host ${host}`,
+      );
+    }
   });
 
   it('unknown paths return 404 across GET, HEAD, and POST with empty body on HEAD', async () => {

@@ -1,7 +1,8 @@
 export const POLICY = [
   "version: STSv1",
   "mode: enforce",
-  "mx: smtp.google.com",
+  "mx: aspmx.l.google.com",
+  "mx: *.aspmx.l.google.com",
   "max_age: 604800",
 ].join("\r\n") + "\r\n";
 
