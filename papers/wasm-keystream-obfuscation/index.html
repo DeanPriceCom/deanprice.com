@@ -87,96 +87,119 @@
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
-        "@type": "ScholarlyArticle",
-        "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article",
-        "mainEntityOfPage": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
-        "name": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
-        "headline": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
-        "description": "Publishing personal contact endpoints (mailto:, tel:, and messaging URIs) on public web pages exposes individuals to automated bulk harvesting by stateless HTML and regular-expression scrapers. This technical note presents the design, threat model, and empirical evaluation of a zero-dependency client-side obfuscation architecture deployed in production at deanprice.com and released as the open-source Go/TinyGo library wasm-contact-cipher.",
-        "version": "1.0.0",
-        "datePublished": "2026-11-27",
-        "inLanguage": "en",
-        "url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
-        "image": "https://www.deanprice.com/og-image.png",
-        "isPartOf": {
-            "@type": "WebSite",
-            "@id": "https://www.deanprice.com/#website"
-        },
-        "license": "https://creativecommons.org/licenses/by/4.0/",
-        "author": {
-            "@type": "Person",
-            "@id": "https://www.deanprice.com/#person",
-            "name": "Dean Price",
-            "givenName": "Dean",
-            "familyName": "Price",
-            "url": "https://www.deanprice.com/",
-            "sameAs": [
-                "https://orcid.org/0009-0001-4937-2409",
-                "https://isni.org/isni/0000000531874306",
-                "https://openalex.org/A5164019827",
-                "https://www.wikidata.org/wiki/Q140167209",
-                "https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
-                "https://github.com/DeanPriceCom"
-            ]
-        },
-        "publisher": {
-            "@type": "Organization",
-            "name": "Zenodo",
-            "url": "https://zenodo.org/",
-            "sameAs": "https://www.wikidata.org/wiki/Q22661177"
-        },
-        "about": {
-            "@type": "SoftwareSourceCode",
-            "@id": "https://www.deanprice.com/#wasm-contact-cipher"
-        },
-        "identifier": {
-            "@type": "PropertyValue",
-            "propertyID": "DOI",
-            "value": "10.5281/zenodo.24431839",
-            "url": "https://doi.org/10.5281/zenodo.24431839"
-        },
-        "sameAs": [
-            "https://doi.org/10.5281/zenodo.24431839",
-            "https://doi.org/10.5281/zenodo.24431840",
-            "https://zenodo.org/records/24431840"
-        ],
-        "encoding": {
-            "@type": "MediaObject",
-            "contentUrl": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
-            "encodingFormat": "application/pdf",
-            "contentSize": "468181 bytes"
-        },
-        "citation": {
-            "@type": "SoftwareSourceCode",
-            "@id": "https://www.deanprice.com/#wasm-contact-cipher-v1.0.1",
-            "name": "WASM Contact Cipher: Client-Side WebAssembly Keystream Obfuscation Routines",
-            "version": "1.0.1",
-            "exampleOfWork": {
+        "@graph": [
+            {
+                "@type": "ScholarlyArticle",
+                "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article",
+                "mainEntityOfPage": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+                "name": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+                "headline": "Client-Side WebAssembly Keystream Obfuscation: Mitigating Static Contact Harvesting with Domain-Bound Micro-Binaries",
+                "description": "Publishing personal contact endpoints (mailto:, tel:, and messaging URIs) on public web pages exposes individuals to automated bulk harvesting by stateless HTML and regular-expression scrapers. This technical note presents the design, threat model, and empirical evaluation of a zero-dependency client-side obfuscation architecture deployed in production at deanprice.com and released as the open-source Go/TinyGo library wasm-contact-cipher.",
+                "version": "1.0.0",
+                "datePublished": "2026-11-27",
+                "inLanguage": "en",
+                "url": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/",
+                "image": "https://www.deanprice.com/og-image.png",
+                "isPartOf": {
+                    "@type": "WebSite",
+                    "@id": "https://www.deanprice.com/#website"
+                },
+                "license": "https://creativecommons.org/licenses/by/4.0/",
+                "author": { "@id": "https://www.deanprice.com/#person" },
+                "publisher": {
+                    "@type": "Organization",
+                    "name": "Zenodo",
+                    "url": "https://zenodo.org/",
+                    "sameAs": "https://www.wikidata.org/wiki/Q22661177"
+                },
+                "about": { "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher" },
+                "identifier": {
+                    "@type": "PropertyValue",
+                    "propertyID": "DOI",
+                    "value": "10.5281/zenodo.24431839",
+                    "url": "https://doi.org/10.5281/zenodo.24431839"
+                },
+                "sameAs": [
+                    "https://doi.org/10.5281/zenodo.24431839",
+                    "https://doi.org/10.5281/zenodo.24431840",
+                    "https://zenodo.org/records/24431840"
+                ],
+                "encoding": {
+                    "@type": "MediaObject",
+                    "contentUrl": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
+                    "encodingFormat": "application/pdf",
+                    "contentSize": "468181 bytes"
+                },
+                "citation": {
+                    "@type": "SoftwareSourceCode",
+                    "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher-v1.0.1",
+                    "name": "WASM Contact Cipher: Client-Side WebAssembly Keystream Obfuscation Routines",
+                    "version": "1.0.1",
+                    "exampleOfWork": { "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher" },
+                    "codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+                    "url": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+                    "identifier": {
+                        "@type": "PropertyValue",
+                        "propertyID": "DOI",
+                        "value": "10.5281/zenodo.23826454",
+                        "url": "https://doi.org/10.5281/zenodo.23826454"
+                    },
+                    "sameAs": [
+                        "https://doi.org/10.5281/zenodo.23826454"
+                    ]
+                },
+                "keywords": [
+                    "WebAssembly",
+                    "TinyGo",
+                    "Go",
+                    "Keystream Obfuscation",
+                    "Anti-Scraping",
+                    "Content Security Policy",
+                    "Trusted Types",
+                    "SplitMix64",
+                    "Edge Computing"
+                ]
+            },
+            {
+                "@type": "Person",
+                "@id": "https://www.deanprice.com/#person",
+                "name": "Dean Price",
+                "givenName": "Dean",
+                "familyName": "Price",
+                "url": "https://www.deanprice.com/",
+                "sameAs": [
+                    "https://orcid.org/0009-0001-4937-2409",
+                    "https://isni.org/isni/0000000531874306",
+                    "https://openalex.org/A5164019827",
+                    "https://www.wikidata.org/wiki/Q140167209",
+                    "https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
+                    "https://github.com/DeanPriceCom"
+                ]
+            },
+            {
                 "@type": "SoftwareSourceCode",
-                "@id": "https://www.deanprice.com/#wasm-contact-cipher"
-            },
-            "codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher",
-            "url": "https://github.com/DeanPriceCom/wasm-contact-cipher",
-            "identifier": {
-                "@type": "PropertyValue",
-                "propertyID": "DOI",
-                "value": "10.5281/zenodo.23826454",
-                "url": "https://doi.org/10.5281/zenodo.23826454"
-            },
-            "sameAs": [
-                "https://doi.org/10.5281/zenodo.23826454"
-            ]
-        },
-        "keywords": [
-            "WebAssembly",
-            "TinyGo",
-            "Go",
-            "Keystream Obfuscation",
-            "Anti-Scraping",
-            "Content Security Policy",
-            "Trusted Types",
-            "SplitMix64",
-            "Edge Computing"
+                "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher",
+                "name": "WASM Contact Cipher",
+                "description": "Deterministic client-side WebAssembly keystream obfuscation engine designed to mitigate automated static email and telephone web scrapers.",
+                "programmingLanguage": "Go",
+                "runtimePlatform": "WebAssembly",
+                "codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+                "url": "https://github.com/DeanPriceCom/wasm-contact-cipher",
+                "license": "https://opensource.org/licenses/MIT",
+                "author": { "@id": "https://www.deanprice.com/#person" },
+                "subjectOf": { "@id": "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article" },
+                "identifier": {
+                    "@type": "PropertyValue",
+                    "propertyID": "DOI",
+                    "value": "10.5281/zenodo.23826355",
+                    "url": "https://doi.org/10.5281/zenodo.23826355"
+                },
+                "sameAs": [
+                    "https://doi.org/10.5281/zenodo.23826355",
+                    "https://pkg.go.dev/deanprice.com/wasm-contact-cipher",
+                    "https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"
+                ]
+            }
         ]
     }
     </script>
@@ -612,7 +635,7 @@
                     <li><strong>Crawler &amp; LLM decoy disambiguation (Section 2, Page 1):</strong> Static decoy disambiguation lives in HTML source comments and <code>/llms.txt</code> / <code>/llms-full.txt</code> rather than inside <code>Schema.org Person.disambiguatingDescription</code>, keeping structured JSON-LD free of decoy tokens.</li>
                     <li><strong>Compile-time dev-host stripping &amp; preview placeholders (Section 3.2, Page 2):</strong> Local, private IPv4 (<code>isPrivateIPv4</code>), and Tailscale host authorization moved behind opt-in <code>-tags dev</code> (<code>hosts_dev.go</code>). Production (<code>!dev</code>) builds strip dev hosts at compile time and return synthetic <code>internal/defaults</code> placeholders on <code>deanprice-com.pages.dev</code> and single-label preview subdomains without touching production ciphertexts.</li>
                     <li><strong>Production binary footprint &amp; CI V8 verification (Sections 4 &amp; 6, Pages 3&ndash;4):</strong> Post-v1.0.0 hardening shifted the production <code>wasm-opt -Oz</code> footprint slightly (~41.8 KiB) and expanded CI with automated V8 WebAssembly instantiation tests across Binaryen-optimized production, canary-secret, and <code>-tags dev</code> binaries.</li>
-                    <li><strong>Cipher domain separation roadmap (Section 3.1, Page 2):</strong> Production <code>deanprice.com</code> invokes <code>wasm-contact-cipher</code> v1.0.1 exclusively with fixed, disjoint <code>(event, nonce)</code> tuples per ciphertext; length-delimited <code>MixString</code> folding is reserved for a coordinated upstream v2.0.0 release.</li>
+                    <li><strong>Cipher domain separation roadmap (Section 3.1, Page 2):</strong> Production <code>deanprice.com</code> invokes <code>wasm-contact-cipher</code> <a href="https://doi.org/10.5281/zenodo.23826454" rel="noopener">v1.0.1</a> exclusively with fixed, disjoint <code>(event, nonce)</code> tuples per ciphertext; length-delimited <code>MixString</code> folding is reserved for a coordinated upstream v2.0.0 release.</li>
                 </ul>
 
                 <h2>Publication Metadata</h2>
@@ -626,7 +649,7 @@
                     <dt>Version 1.0.0 DOI</dt>
                     <dd><a href="https://doi.org/10.5281/zenodo.24431840" rel="noopener">10.5281/zenodo.24431840</a> (<a href="https://zenodo.org/records/24431840" rel="noopener">Zenodo landing page</a>)</dd>
                     <dt>Companion Software</dt>
-                    <dd><a href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener"><code>wasm-contact-cipher</code></a> (Software DOI: <a href="https://doi.org/10.5281/zenodo.23826355" rel="noopener">10.5281/zenodo.23826355</a> <span aria-hidden="true">&middot;</span> <a href="https://pkg.go.dev/deanprice.com/wasm-contact-cipher" rel="noopener">pkg.go.dev</a> <span aria-hidden="true">&middot;</span> <a href="https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener">Software Heritage</a>)</dd>
+                    <dd><a href="https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener"><code>wasm-contact-cipher</code></a> (Software DOI: <a href="https://doi.org/10.5281/zenodo.23826355" rel="noopener">10.5281/zenodo.23826355</a> <span aria-hidden="true">&middot;</span> <a href="https://pkg.go.dev/deanprice.com/wasm-contact-cipher" rel="noopener">pkg.go.dev</a> <span aria-hidden="true">&middot;</span> <a href="https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher" rel="noopener">Software Heritage</a> <span aria-hidden="true">&middot;</span> <a href="https://opensource.org/licenses/MIT" rel="noopener">MIT License</a>)</dd>
                     <dt>License</dt>
                     <dd><a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">Creative Commons Attribution 4.0 International (CC BY 4.0)</a></dd>
                     <dt>PDF Checksum</dt>

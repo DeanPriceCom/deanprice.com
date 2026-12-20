@@ -925,6 +925,16 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 		if strings.Contains(content, "requires human interaction to decrypt") {
 			t.Errorf("%s contains stale documentation claim 'requires human interaction to decrypt'", file)
 		}
+		if file == "llms-full.txt" {
+			for _, idURL := range []string{
+				"https://www.wikidata.org/wiki/Q1745633",
+				"https://ror.org/0267vjk41",
+			} {
+				if !strings.Contains(content, idURL) {
+					t.Errorf("llms-full.txt missing expected University of Hertfordshire identifier %q", idURL)
+				}
+			}
+		}
 	}
 
 	// Validate JSON-LD syntax, clean identity metadata, and zero honeypot leakage into Person JSON-LD
@@ -959,6 +969,9 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 	if !ok {
 		t.Fatalf("index.html JSON-LD missing @graph array")
 	}
+	if len(graph) != 4 {
+		t.Errorf("index.html JSON-LD @graph len = %d, want 4 homepage-scoped nodes (WebSite, ProfilePage, Person, CollegeOrUniversity)", len(graph))
+	}
 	nodesByType := make(map[string]map[string]any, len(graph))
 	for _, item := range graph {
 		node, ok := item.(map[string]any)
@@ -966,8 +979,22 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 			continue
 		}
 		if typ, _ := node["@type"].(string); typ != "" {
+			if _, exists := nodesByType[typ]; exists {
+				t.Errorf("index.html JSON-LD @graph contains duplicate @type %q", typ)
+			}
 			nodesByType[typ] = node
 		}
+	}
+
+	for _, forbiddenType := range []string{"SoftwareSourceCode", "ScholarlyArticle"} {
+		if _, exists := nodesByType[forbiddenType]; exists {
+			t.Errorf("index.html JSON-LD @graph must omit off-page %q node (canonical home is /papers/wasm-keystream-obfuscation/)", forbiddenType)
+		}
+	}
+
+	webSite := nodesByType["WebSite"]
+	if webSite == nil || webSite["@id"] != "https://www.deanprice.com/#website" {
+		t.Errorf("index.html JSON-LD missing WebSite node with @id https://www.deanprice.com/#website")
 	}
 
 	profilePage := nodesByType["ProfilePage"]
@@ -982,8 +1009,18 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 	}
 
 	uniNode := nodesByType["CollegeOrUniversity"]
-	if uniNode == nil || uniNode["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
-		t.Errorf("index.html JSON-LD missing deduplicated CollegeOrUniversity node with @id https://www.deanprice.com/#university-of-hertfordshire")
+	if uniNode == nil {
+		t.Fatalf("index.html JSON-LD missing deduplicated CollegeOrUniversity node")
+	}
+	if uniNode["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
+		t.Errorf("index.html CollegeOrUniversity @id = %#v, want https://www.deanprice.com/#university-of-hertfordshire", uniNode["@id"])
+	}
+	uniSameAs := jsonStringSlice(t, uniNode["sameAs"], "index.html CollegeOrUniversity.sameAs")
+	if missing := containsAll(uniSameAs,
+		"https://www.wikidata.org/wiki/Q1745633",
+		"https://ror.org/0267vjk41",
+	); len(missing) > 0 || len(uniSameAs) != 2 {
+		t.Errorf("index.html CollegeOrUniversity.sameAs = %q, want Wikidata Q1745633 and ROR 0267vjk41", uniSameAs)
 	}
 
 	person := nodesByType["Person"]
@@ -1185,21 +1222,6 @@ func TestVanityImportIntegrity(t *testing.T) {
 	}
 	if sitemapDoc.URLs[1].LastMod != "" {
 		t.Errorf("sitemap.xml paper <lastmod> = %q, want omitted (no literal dates committed)", sitemapDoc.URLs[1].LastMod)
-	}
-
-	// Verify SoftwareSourceCode node exists in index.html JSON-LD @graph with Concept DOI and pkg.go.dev sameAs
-	htmlBytes, err := os.ReadFile("index.html")
-	if err != nil {
-		t.Fatalf("Failed to read index.html: %v", err)
-	}
-	htmlStr := string(htmlBytes)
-	if !strings.Contains(htmlStr, `"@type": "SoftwareSourceCode"`) ||
-		!strings.Contains(htmlStr, `"@id": "https://www.deanprice.com/#wasm-contact-cipher"`) ||
-		!strings.Contains(htmlStr, `"codeRepository": "https://github.com/DeanPriceCom/wasm-contact-cipher"`) ||
-		!strings.Contains(htmlStr, `"10.5281/zenodo.23826355"`) ||
-		!strings.Contains(htmlStr, `"https://pkg.go.dev/deanprice.com/wasm-contact-cipher"`) ||
-		!strings.Contains(htmlStr, `"https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"`) {
-		t.Errorf("index.html JSON-LD @graph missing expected SoftwareSourceCode node, Concept DOI, pkg.go.dev, or Software Heritage sameAs")
 	}
 }
 
@@ -1445,7 +1467,7 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		}
 	}
 
-	// 4. Validate JSON-LD on paper page and cross-check parity with root index.html ScholarlyArticle
+	// 4. Validate 3-node JSON-LD @graph on paper page and cross-check root index.html targets
 	extractJSONLD := func(src, label string) map[string]any {
 		t.Helper()
 		ldStart := strings.Index(src, `<script type="application/ld+json">`)
@@ -1463,20 +1485,72 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		}
 		return parsed
 	}
-
-	paperLD := extractJSONLD(paperStr, paperHTMLPath)
-	if _, hasInvalid := paperLD["numberOfPages"]; hasInvalid {
-		t.Errorf("%s JSON-LD ScholarlyArticle must not include invalid Schema.org property 'numberOfPages'", paperHTMLPath)
-	}
 	checkStringField := func(obj map[string]any, key, want, label string) {
 		t.Helper()
 		if got, _ := obj[key].(string); got != want {
 			t.Errorf("%s.%s = %q, want %q", label, key, got, want)
 		}
 	}
-	checkStringField(paperLD, "mainEntityOfPage", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "paper JSON-LD")
-	checkStringField(paperLD, "version", "1.0.0", "paper JSON-LD")
-	checkStringField(paperLD, "image", "https://www.deanprice.com/og-image.png", "paper JSON-LD")
+	checkBareIDRef := func(obj map[string]any, key, wantID, label string) {
+		t.Helper()
+		ref, ok := obj[key].(map[string]any)
+		if !ok || len(ref) != 1 || ref["@id"] != wantID {
+			t.Errorf("%s.%s = %#v, want bare same-document @id ref %q", label, key, obj[key], wantID)
+		}
+	}
+
+	const (
+		wantArticleID      = "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article"
+		wantSoftwareID     = "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher"
+		wantSoftwareV101ID = "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#wasm-contact-cipher-v1.0.1"
+		wantWebsiteID      = "https://www.deanprice.com/#website"
+		wantPersonID       = "https://www.deanprice.com/#person"
+	)
+
+	paperRoot := extractJSONLD(paperStr, paperHTMLPath)
+	checkStringField(paperRoot, "@context", "https://schema.org", "paper JSON-LD root")
+	paperGraph, ok := paperRoot["@graph"].([]any)
+	if !ok {
+		t.Fatalf("%s JSON-LD missing @graph array", paperHTMLPath)
+	}
+	if len(paperGraph) != 3 {
+		t.Errorf("%s JSON-LD @graph len = %d, want 3 nodes (ScholarlyArticle, Person, SoftwareSourceCode)", paperHTMLPath, len(paperGraph))
+	}
+	paperNodesByType := make(map[string]map[string]any, len(paperGraph))
+	for _, item := range paperGraph {
+		node, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if typ, _ := node["@type"].(string); typ != "" {
+			if _, exists := paperNodesByType[typ]; exists {
+				t.Errorf("%s JSON-LD @graph contains duplicate @type %q", paperHTMLPath, typ)
+			}
+			paperNodesByType[typ] = node
+		}
+	}
+
+	paperLD := paperNodesByType["ScholarlyArticle"]
+	if paperLD == nil {
+		t.Fatalf("%s JSON-LD @graph missing ScholarlyArticle node", paperHTMLPath)
+	}
+	paperPerson := paperNodesByType["Person"]
+	if paperPerson == nil {
+		t.Fatalf("%s JSON-LD @graph missing top-level Person summary node", paperHTMLPath)
+	}
+	paperSoftware := paperNodesByType["SoftwareSourceCode"]
+	if paperSoftware == nil {
+		t.Fatalf("%s JSON-LD @graph missing canonical SoftwareSourceCode node", paperHTMLPath)
+	}
+
+	// Validate ScholarlyArticle node
+	checkStringField(paperLD, "@id", wantArticleID, "paper JSON-LD ScholarlyArticle")
+	if _, hasInvalid := paperLD["numberOfPages"]; hasInvalid {
+		t.Errorf("%s JSON-LD ScholarlyArticle must not include invalid Schema.org property 'numberOfPages'", paperHTMLPath)
+	}
+	checkStringField(paperLD, "mainEntityOfPage", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "paper JSON-LD ScholarlyArticle")
+	checkStringField(paperLD, "version", "1.0.0", "paper JSON-LD ScholarlyArticle")
+	checkStringField(paperLD, "image", "https://www.deanprice.com/og-image.png", "paper JSON-LD ScholarlyArticle")
 
 	if _, hasCreator := paperLD["creator"]; hasCreator {
 		t.Errorf("%s JSON-LD ScholarlyArticle should omit redundant 'creator' (already modeled via 'author')", paperHTMLPath)
@@ -1487,30 +1561,11 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		pubObj["sameAs"] != "https://www.wikidata.org/wiki/Q22661177" {
 		t.Errorf("%s JSON-LD publisher = %#v, want Zenodo Organization with url and Wikidata Q22661177 sameAs", paperHTMLPath, paperLD["publisher"])
 	}
-	if isPartOf, ok := paperLD["isPartOf"].(map[string]any); !ok || isPartOf["@type"] != "WebSite" || isPartOf["@id"] != "https://www.deanprice.com/#website" {
-		t.Errorf("%s JSON-LD isPartOf = %#v, want WebSite @id https://www.deanprice.com/#website", paperHTMLPath, paperLD["isPartOf"])
+	if isPartOf, ok := paperLD["isPartOf"].(map[string]any); !ok || len(isPartOf) != 2 || isPartOf["@type"] != "WebSite" || isPartOf["@id"] != wantWebsiteID {
+		t.Errorf("%s JSON-LD isPartOf = %#v, want explicit cross-page WebSite @id %s", paperHTMLPath, paperLD["isPartOf"], wantWebsiteID)
 	}
-	if about, ok := paperLD["about"].(map[string]any); !ok || about["@type"] != "SoftwareSourceCode" || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
-		t.Errorf("%s JSON-LD about = %#v, want SoftwareSourceCode @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, paperLD["about"])
-	}
-
-	authorObj, ok := paperLD["author"].(map[string]any)
-	if !ok {
-		t.Fatalf("%s JSON-LD author must be an object", paperHTMLPath)
-	}
-	checkStringField(authorObj, "givenName", "Dean", "paper JSON-LD author")
-	checkStringField(authorObj, "familyName", "Price", "paper JSON-LD author")
-	authorSameAs := jsonStringSlice(t, authorObj["sameAs"], "paper JSON-LD author.sameAs")
-	if missing := containsAll(authorSameAs,
-		"https://orcid.org/0009-0001-4937-2409",
-		"https://isni.org/isni/0000000531874306",
-		"https://openalex.org/A5164019827",
-		"https://www.wikidata.org/wiki/Q140167209",
-		"https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
-		"https://github.com/DeanPriceCom",
-	); len(missing) > 0 {
-		t.Errorf("%s JSON-LD author.sameAs missing %q", paperHTMLPath, missing)
-	}
+	checkBareIDRef(paperLD, "author", wantPersonID, "paper JSON-LD ScholarlyArticle")
+	checkBareIDRef(paperLD, "about", wantSoftwareID, "paper JSON-LD ScholarlyArticle")
 
 	encodingObj, ok := paperLD["encoding"].(map[string]any)
 	if !ok {
@@ -1522,15 +1577,13 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s JSON-LD citation must be an object", paperHTMLPath)
 	}
-	checkStringField(citationObj, "@id", "https://www.deanprice.com/#wasm-contact-cipher-v1.0.1", "paper JSON-LD citation")
+	checkStringField(citationObj, "@id", wantSoftwareV101ID, "paper JSON-LD citation")
 	if _, hasInvalid := citationObj["softwareVersion"]; hasInvalid {
 		t.Errorf("%s JSON-LD citation SoftwareSourceCode must not include invalid Schema.org property 'softwareVersion' (use 'version')", paperHTMLPath)
 	}
 	checkStringField(citationObj, "version", "1.0.1", "paper JSON-LD citation")
 	checkStringField(citationObj, "url", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD citation")
-	if exOfWork, ok := citationObj["exampleOfWork"].(map[string]any); !ok || exOfWork["@type"] != "SoftwareSourceCode" || exOfWork["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
-		t.Errorf("%s JSON-LD citation.exampleOfWork = %#v, want SoftwareSourceCode @id https://www.deanprice.com/#wasm-contact-cipher", paperHTMLPath, citationObj["exampleOfWork"])
-	}
+	checkBareIDRef(citationObj, "exampleOfWork", wantSoftwareID, "paper JSON-LD citation")
 	if identObj, ok := citationObj["identifier"].(map[string]any); !ok || identObj["value"] != "10.5281/zenodo.23826454" || identObj["url"] != "https://doi.org/10.5281/zenodo.23826454" {
 		t.Errorf("%s JSON-LD citation.identifier = %#v, want Version 1.0.1 DOI 10.5281/zenodo.23826454", paperHTMLPath, citationObj["identifier"])
 	}
@@ -1544,61 +1597,91 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		t.Errorf("%s JSON-LD keywords = %q, want %q", paperHTMLPath, paperKeywords, expectedKeywords)
 	}
 
-	// Cross-check root index.html SoftwareSourceCode & lightweight ScholarlyArticle stub contract
+	// Validate top-level Person summary node (canonical Entity Home remains /)
+	checkStringField(paperPerson, "@type", "Person", "paper JSON-LD Person")
+	checkStringField(paperPerson, "@id", wantPersonID, "paper JSON-LD Person")
+	checkStringField(paperPerson, "name", "Dean Price", "paper JSON-LD Person")
+	checkStringField(paperPerson, "givenName", "Dean", "paper JSON-LD Person")
+	checkStringField(paperPerson, "familyName", "Price", "paper JSON-LD Person")
+	checkStringField(paperPerson, "url", "https://www.deanprice.com/", "paper JSON-LD Person")
+	if _, hasMainEntity := paperPerson["mainEntityOfPage"]; hasMainEntity {
+		t.Errorf("%s JSON-LD Person summary node must omit 'mainEntityOfPage' so https://www.deanprice.com/ remains sole Entity Home", paperHTMLPath)
+	}
+	authorSameAs := jsonStringSlice(t, paperPerson["sameAs"], "paper JSON-LD Person.sameAs")
+	if missing := containsAll(authorSameAs,
+		"https://orcid.org/0009-0001-4937-2409",
+		"https://isni.org/isni/0000000531874306",
+		"https://openalex.org/A5164019827",
+		"https://www.wikidata.org/wiki/Q140167209",
+		"https://scholar.google.com/citations?user=jkyjNi4AAAAJ",
+		"https://github.com/DeanPriceCom",
+	); len(missing) > 0 {
+		t.Errorf("%s JSON-LD Person.sameAs missing %q", paperHTMLPath, missing)
+	}
+
+	// Validate canonical concept SoftwareSourceCode node
+	checkStringField(paperSoftware, "@id", wantSoftwareID, "paper JSON-LD SoftwareSourceCode")
+	checkStringField(paperSoftware, "name", "WASM Contact Cipher", "paper JSON-LD SoftwareSourceCode")
+	if desc, _ := paperSoftware["description"].(string); strings.TrimSpace(desc) == "" {
+		t.Errorf("%s JSON-LD SoftwareSourceCode missing non-empty description", paperHTMLPath)
+	}
+	checkStringField(paperSoftware, "programmingLanguage", "Go", "paper JSON-LD SoftwareSourceCode")
+	checkStringField(paperSoftware, "runtimePlatform", "WebAssembly", "paper JSON-LD SoftwareSourceCode")
+	checkStringField(paperSoftware, "codeRepository", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD SoftwareSourceCode")
+	checkStringField(paperSoftware, "url", "https://github.com/DeanPriceCom/wasm-contact-cipher", "paper JSON-LD SoftwareSourceCode")
+	checkStringField(paperSoftware, "license", "https://opensource.org/licenses/MIT", "paper JSON-LD SoftwareSourceCode")
+	if _, hasCreator := paperSoftware["creator"]; hasCreator {
+		t.Errorf("%s JSON-LD SoftwareSourceCode should omit redundant 'creator'", paperHTMLPath)
+	}
+	if _, hasInvalid := paperSoftware["softwareVersion"]; hasInvalid {
+		t.Errorf("%s JSON-LD SoftwareSourceCode must not include invalid Schema.org property 'softwareVersion'", paperHTMLPath)
+	}
+	checkBareIDRef(paperSoftware, "author", wantPersonID, "paper JSON-LD SoftwareSourceCode")
+	checkBareIDRef(paperSoftware, "subjectOf", wantArticleID, "paper JSON-LD SoftwareSourceCode")
+	if swIdent, ok := paperSoftware["identifier"].(map[string]any); !ok ||
+		swIdent["propertyID"] != "DOI" ||
+		swIdent["value"] != "10.5281/zenodo.23826355" ||
+		swIdent["url"] != "https://doi.org/10.5281/zenodo.23826355" {
+		t.Errorf("%s JSON-LD SoftwareSourceCode.identifier = %#v, want Concept DOI 10.5281/zenodo.23826355", paperHTMLPath, paperSoftware["identifier"])
+	}
+	softwareSameAs := jsonStringSlice(t, paperSoftware["sameAs"], "paper JSON-LD SoftwareSourceCode.sameAs")
+	wantSoftwareSameAs := []string{
+		"https://doi.org/10.5281/zenodo.23826355",
+		"https://pkg.go.dev/deanprice.com/wasm-contact-cipher",
+		"https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher",
+	}
+	if !reflect.DeepEqual(softwareSameAs, wantSoftwareSameAs) {
+		t.Errorf("%s JSON-LD SoftwareSourceCode.sameAs = %q, want %q", paperHTMLPath, softwareSameAs, wantSoftwareSameAs)
+	}
+
+	// Cross-check root index.html defines the cross-page #website and #person targets referenced by the paper page
 	indexLD := extractJSONLD(indexStr, "index.html")
-	graph, ok := indexLD["@graph"].([]any)
+	indexGraph, ok := indexLD["@graph"].([]any)
 	if !ok {
 		t.Fatalf("index.html JSON-LD missing @graph array")
 	}
-	var indexArticle, indexSoftware map[string]any
-	for _, node := range graph {
+	var foundIndexWebsite, foundIndexPerson bool
+	for _, node := range indexGraph {
 		m, ok := node.(map[string]any)
 		if !ok {
 			continue
 		}
 		switch m["@type"] {
-		case "ScholarlyArticle":
-			indexArticle = m
-		case "SoftwareSourceCode":
-			indexSoftware = m
+		case "WebSite":
+			if m["@id"] == wantWebsiteID {
+				foundIndexWebsite = true
+			}
+		case "Person":
+			if m["@id"] == wantPersonID {
+				foundIndexPerson = true
+			}
 		}
 	}
-	if indexArticle == nil {
-		t.Fatalf("index.html JSON-LD @graph missing ScholarlyArticle node")
+	if !foundIndexWebsite {
+		t.Errorf("index.html JSON-LD @graph missing cross-page WebSite target %s", wantWebsiteID)
 	}
-	if indexSoftware == nil {
-		t.Fatalf("index.html JSON-LD @graph missing SoftwareSourceCode node")
-	}
-	if _, hasCreator := indexSoftware["creator"]; hasCreator {
-		t.Errorf("index.html JSON-LD SoftwareSourceCode should omit redundant 'creator'")
-	}
-	if subjectOf, ok := indexSoftware["subjectOf"].(map[string]any); !ok || subjectOf["@id"] != "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article" {
-		t.Errorf("index.html JSON-LD SoftwareSourceCode.subjectOf = %#v, want @id https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article", indexSoftware["subjectOf"])
-	}
-	checkStringField(indexArticle, "@id", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/#article", "index.html ScholarlyArticle")
-	checkStringField(indexArticle, "name", paperLD["name"].(string), "index.html ScholarlyArticle")
-	checkStringField(indexArticle, "url", "https://www.deanprice.com/papers/wasm-keystream-obfuscation/", "index.html ScholarlyArticle")
-	if authorRef, ok := indexArticle["author"].(map[string]any); !ok || authorRef["@id"] != "https://www.deanprice.com/#person" {
-		t.Errorf("index.html JSON-LD ScholarlyArticle.author = %#v, want @id https://www.deanprice.com/#person", indexArticle["author"])
-	}
-	if about, ok := indexArticle["about"].(map[string]any); !ok || about["@id"] != "https://www.deanprice.com/#wasm-contact-cipher" {
-		t.Errorf("index.html JSON-LD ScholarlyArticle.about = %#v, want @id https://www.deanprice.com/#wasm-contact-cipher", indexArticle["about"])
-	}
-	if idxIdent, ok := indexArticle["identifier"].(map[string]any); !ok || idxIdent["value"] != "10.5281/zenodo.24431839" {
-		t.Errorf("index.html JSON-LD ScholarlyArticle.identifier = %#v, want Concept DOI 10.5281/zenodo.24431839", indexArticle["identifier"])
-	}
-	indexArticleSameAs := jsonStringSlice(t, indexArticle["sameAs"], "index.html ScholarlyArticle.sameAs")
-	if !reflect.DeepEqual(indexArticleSameAs, []string{"https://doi.org/10.5281/zenodo.24431839"}) {
-		t.Errorf("index.html JSON-LD ScholarlyArticle.sameAs = %q, want Concept DOI only", indexArticleSameAs)
-	}
-	for _, forbiddenStubProp := range []string{
-		"numberOfPages", "mainEntityOfPage", "headline", "description", "version",
-		"datePublished", "inLanguage", "image", "isPartOf", "license",
-		"creator", "publisher", "citation", "encoding", "keywords",
-	} {
-		if _, exists := indexArticle[forbiddenStubProp]; exists {
-			t.Errorf("index.html JSON-LD ScholarlyArticle stub must omit off-page article property %q (lives exclusively on paper page)", forbiddenStubProp)
-		}
+	if !foundIndexPerson {
+		t.Errorf("index.html JSON-LD @graph missing cross-page Person target %s", wantPersonID)
 	}
 
 	// 5. Verify visible HTML metadata, dynamic PDF parity, and accessible 7-link footer
@@ -1609,7 +1692,9 @@ func TestTechnicalNotePaperIntegrity(t *testing.T) {
 		fmt.Sprintf("%s bytes", formatWithCommas(pdfSize)),
 		`<span class="byline-id">ORCID:&nbsp;<a href="https://orcid.org/0009-0001-4937-2409"`,
 		`<span class="byline-id">ISNI:&nbsp;<a href="https://isni.org/isni/0000000531874306" rel="noopener">0000 0005 3187 4306</a></span>`,
+		`<a href="https://doi.org/10.5281/zenodo.23826454" rel="noopener">v1.0.1</a>`,
 		`href="https://archive.softwareheritage.org/browse/origin/directory/?origin_url=https://github.com/DeanPriceCom/wasm-contact-cipher"`,
+		`<a href="https://opensource.org/licenses/MIT" rel="noopener">MIT License</a>`,
 		`<h2>Implementation Evolution &amp; Errata (Post-v1.0.0)</h2>`,
 		`Section 2, Page 1`,
 		`Section 3.2, Page 2`,
