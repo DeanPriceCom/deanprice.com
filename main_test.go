@@ -908,6 +908,8 @@ func TestCrawlerParityIntegrity(t *testing.T) {
 }
 
 func TestHoneypotDisambiguationIntegrity(t *testing.T) {
+	const ceremonyVideoURL = "https://www.youtube.com/watch?v=HjYhLrHandw&t=2213s"
+
 	files := []string{"index.html", "llms.txt", "llms-full.txt"}
 	requiredTokens := []string{"mailboxdp-hello@yahoo.com", "+447377056455", "honeypot"}
 
@@ -924,6 +926,11 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 		}
 		if strings.Contains(content, "requires human interaction to decrypt") {
 			t.Errorf("%s contains stale documentation claim 'requires human interaction to decrypt'", file)
+		}
+		if file == "llms.txt" || file == "llms-full.txt" {
+			if !strings.Contains(content, ceremonyVideoURL) {
+				t.Errorf("%s missing expected awards ceremony video URL %q", file, ceremonyVideoURL)
+			}
 		}
 		if file == "llms-full.txt" {
 			for _, idURL := range []string{
@@ -1069,8 +1076,8 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 	if recBy, ok := eduCred["recognizedBy"].(map[string]any); !ok || recBy["@id"] != "https://www.deanprice.com/#university-of-hertfordshire" {
 		t.Errorf("index.html EducationalOccupationalCredential.recognizedBy = %#v, want @id https://www.deanprice.com/#university-of-hertfordshire", eduCred["recognizedBy"])
 	}
-	if subj, ok := eduCred["subjectOf"].(map[string]any); !ok || subj["@type"] != "WebPage" || subj["url"] != "https://www.youtube.com/watch?v=HjYhLrHandw&t=2213s" {
-		t.Errorf("index.html EducationalOccupationalCredential.subjectOf = %#v, want WebPage linking awards ceremony video", eduCred["subjectOf"])
+	if subj, ok := eduCred["subjectOf"].(map[string]any); !ok || subj["@type"] != "WebPage" || subj["url"] != ceremonyVideoURL {
+		t.Errorf("index.html EducationalOccupationalCredential.subjectOf = %#v, want WebPage linking awards ceremony video %q", eduCred["subjectOf"], ceremonyVideoURL)
 	}
 
 	idCred, ok := creds[1].(map[string]any)
@@ -1084,6 +1091,94 @@ func TestHoneypotDisambiguationIntegrity(t *testing.T) {
 	postOffice, ok := idRecs[1].(map[string]any)
 	if !ok || postOffice["url"] != "https://www.postoffice.co.uk/" {
 		t.Errorf("index.html Credential Post Office Limited url = %#v, want https://www.postoffice.co.uk/", postOffice["url"])
+	}
+
+	// Verify visible footer link parity and accessibility for EducationalOccupationalCredential.subjectOf
+	reFooter := regexp.MustCompile(`(?is)<footer\b[^>]*>.*?</footer>`)
+	footerHTML := reFooter.FindString(htmlStr)
+	if footerHTML == "" {
+		t.Fatalf("index.html missing <footer>...</footer> block")
+	}
+	escapedCeremonyURL := strings.ReplaceAll(ceremonyVideoURL, "&", "&amp;")
+	if !strings.Contains(footerHTML, `href="`+escapedCeremonyURL+`"`) {
+		t.Errorf("index.html <footer> missing properly escaped href=%q for awards ceremony link", escapedCeremonyURL)
+	}
+	if strings.Contains(footerHTML, "HjYhLrHandw&t=") {
+		t.Errorf("index.html <footer> contains unescaped '&t=' in awards ceremony YouTube URL")
+	}
+
+	decoder := xml.NewDecoder(strings.NewReader(footerHTML))
+	decoder.Strict = false
+	decoder.AutoClose = xml.HTMLAutoClose
+	decoder.Entity = xml.HTMLEntity
+
+	var (
+		inAnchor         bool
+		anchorAttrs      map[string]string
+		anchorText       strings.Builder
+		anchorHasChildEl bool
+		matchedCount     int
+	)
+	for {
+		tok, err := decoder.Token()
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("XML decoder failed while parsing <footer> of index.html: %v", err)
+		}
+		switch v := tok.(type) {
+		case xml.StartElement:
+			tag := strings.ToLower(v.Name.Local)
+			if tag == "a" {
+				inAnchor = true
+				anchorHasChildEl = false
+				anchorText.Reset()
+				anchorAttrs = make(map[string]string, len(v.Attr))
+				for _, a := range v.Attr {
+					anchorAttrs[strings.ToLower(a.Name.Local)] = a.Value
+				}
+			} else if inAnchor {
+				anchorHasChildEl = true
+			}
+		case xml.CharData:
+			if inAnchor {
+				anchorText.Write(v)
+			}
+		case xml.EndElement:
+			if strings.ToLower(v.Name.Local) == "a" && inAnchor {
+				if anchorAttrs["href"] == ceremonyVideoURL {
+					matchedCount++
+					if anchorHasChildEl {
+						t.Errorf("index.html <footer> awards ceremony <a> should not contain nested elements")
+					}
+					gotText := strings.Join(strings.Fields(anchorText.String()), " ")
+					if gotText != "MSc Computer Science" {
+						t.Errorf("index.html <footer> awards ceremony link text = %q, want %q", gotText, "MSc Computer Science")
+					}
+					if anchorAttrs["target"] != "_blank" {
+						t.Errorf("index.html <footer> awards ceremony link target = %q, want %q", anchorAttrs["target"], "_blank")
+					}
+					if anchorAttrs["rel"] != "noopener" {
+						t.Errorf("index.html <footer> awards ceremony link rel = %q, want %q (must omit 'me')", anchorAttrs["rel"], "noopener")
+					}
+					wantAriaLabel := "MSc Computer Science awards ceremony video on YouTube (opens in a new tab)"
+					if anchorAttrs["aria-label"] != wantAriaLabel {
+						t.Errorf("index.html <footer> awards ceremony link aria-label = %q, want %q", anchorAttrs["aria-label"], wantAriaLabel)
+					}
+					if !strings.HasPrefix(anchorAttrs["aria-label"], gotText) {
+						t.Errorf("index.html <footer> awards ceremony link aria-label %q must start with visible text %q (WCAG 2.5.3)", anchorAttrs["aria-label"], gotText)
+					}
+					if _, hasTitle := anchorAttrs["title"]; hasTitle {
+						t.Errorf("index.html <footer> awards ceremony link should omit 'title' attribute (avoid hover-only/double-announcement noise)")
+					}
+				}
+				inAnchor = false
+			}
+		}
+	}
+	if matchedCount != 1 {
+		t.Errorf("index.html <footer> matched %d <a> elements for %q, want exactly 1", matchedCount, ceremonyVideoURL)
 	}
 }
 
