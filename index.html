@@ -673,8 +673,29 @@
             } catch (e) { }
         }
 
+        var INJECTED_NOISE_REGEX = /(?:^|[\s(@"'`[])(?:(?:chrome|moz|ms-browser|safari|safari-web)-extension:|(?:[a-z][a-z0-9-]{0,20}-)?extension:\/\/|(?:iabjs|webkit-masked-url|android-app|capacitor|ionic|chrome|edge|opera|brave|vivaldi|resource):\/\/|user-script:|file:\/\/\/android_(?:asset|res)\/)|\bjava object is gone\b/i;
+        var WASM_FILENAME_REGEX = /^wasm:\/\/wasm\/[^\s:]+$/i;
+
+        function isSameOriginScript(filename) {
+            if (!filename || typeof filename !== 'string') return false;
+            var f = filename.replace(/^\s+|\s+$/g, '');
+            if (!f || /[\t\r\n\\]/.test(f)) return false;
+            if (f.charAt(0) === '/' && f.charAt(1) !== '/') return true;
+            if (WASM_FILENAME_REGEX.test(f)) return true;
+            var origin = window.location.origin || (window.location.protocol && window.location.host ? (window.location.protocol + '//' + window.location.host) : '');
+            if (!origin || origin === 'null') return false;
+            var lowerFile = f.toLowerCase();
+            var lowerOrigin = origin.toLowerCase();
+            if (lowerFile === lowerOrigin) return true;
+            if (lowerFile.indexOf(lowerOrigin) !== 0) return false;
+            var next = lowerFile.charAt(lowerOrigin.length);
+            return next === '/' || next === '?' || next === '#';
+        }
+
         window.addEventListener('error', function (event) {
-            if (!event.filename || event.filename.indexOf('extension:') !== -1 || event.message === 'Script error.') return;
+            var stack = event.error && event.error.stack ? String(event.error.stack) : null;
+            if (!isSameOriginScript(event.filename) || event.message === 'Script error.') return;
+            if (INJECTED_NOISE_REGEX.test(event.message || '') || (stack && INJECTED_NOISE_REGEX.test(stack))) return;
             if (typeof window.BigInt === "undefined" || typeof window.BigInt64Array === "undefined") {
                 if (event.filename.indexOf('wasm_exec.js') !== -1) return;
             }
@@ -684,7 +705,7 @@
                 filename: event.filename,
                 lineno: event.lineno,
                 colno: event.colno,
-                stack: event.error ? event.error.stack : null,
+                stack: stack,
                 url: window.location.pathname,
                 ts: Date.now()
             });
@@ -693,7 +714,7 @@
         window.addEventListener('unhandledrejection', function (event) {
             var reason = event.reason && (event.reason.message || event.reason.stack) || String(event.reason);
             var stack = event.reason && event.reason.stack ? String(event.reason.stack) : null;
-            if (!reason || reason.indexOf('extension:') !== -1 || (stack && stack.indexOf('extension:') !== -1)) return;
+            if (!reason || INJECTED_NOISE_REGEX.test(reason) || (stack && INJECTED_NOISE_REGEX.test(stack))) return;
             sendReport({
                 type: 'unhandled_rejection',
                 reason: reason,

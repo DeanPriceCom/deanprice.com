@@ -79,6 +79,16 @@ const PAGES_DEV_ROOT = "deanprice-com.pages.dev";
 const PAGES_DEV_SUFFIX = ".deanprice-com.pages.dev";
 const PERMISSION_STORAGE_NOISE_REGEX = /denied permission|securityerror|operation is insecure|access to storage is not allowed|the operation is not supported|quotaexceedederror|invalidstateerror/i;
 const TRANSIENT_NETWORK_NOISE_REGEX = /failed to fetch|networkerror|load failed|aborterror/i;
+const INJECTED_URI_SCHEME_REGEX = /^(?:(?:[a-z][a-z0-9-]{0,20}-)?extension(?::|$)|(?:iabjs|webkit-masked-url|android-app|capacitor|ionic|user-script|chrome|edge|opera|brave|vivaldi|resource)(?::|$)|file:\/\/\/android_(?:asset|res)\/)/i;
+const INJECTED_TEXT_SCHEME_REGEX = /(?:^|[\s(@"'`[])(?:(?:chrome|moz|ms-browser|safari|safari-web)-extension:|(?:[a-z][a-z0-9-]{0,20}-)?extension:\/\/|(?:iabjs|webkit-masked-url|android-app|capacitor|ionic|chrome|edge|opera|brave|vivaldi|resource):\/\/|user-script:|file:\/\/\/android_(?:asset|res)\/)/i;
+const WEBVIEW_BRIDGE_NOISE_REGEX = /\bjava object is gone\b/i;
+const URI_SCHEME_PREFIX_REGEX = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const BARE_URI_PREFIX_REGEX = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/)/i;
+const WASM_FILENAME_REGEX = /^wasm:\/\/wasm\/[^\s:]+$/i;
+const LOC_SUFFIX_REGEX = /(?::wasm-function\[\d+\]:0x[0-9a-f]+|(?::\d+){1,2})$/i;
+const HTTP_AUTHORITY_PATH_REGEX = /^https?:\/\/[^/?#\\]+\//i;
+const GECKO_ASYNC_CAUSE_REGEX = /^(?:(?:async|promise callback|settimeout handler|setinterval handler|requestanimationframe handler)\*\s*)+/i;
+const GECKO_DESCRIPTOR_WORDS = new Set(["async", "async*", "get", "set", "bound"]);
 
 function isPagesDevHost(host) {
   if (!host || typeof host !== "string") return false;
@@ -128,59 +138,140 @@ function isAllowedCorsOrigin(origin) {
   }
 }
 
-function isFirstPartySource(filename) {
+function isFirstPartySource(filename, allowLoopback = false) {
   if (!filename || typeof filename !== "string") return false;
-  if (filename.startsWith("/") && !filename.startsWith("//")) return true;
-  if (!/^https?:\/\//i.test(filename)) return false;
+  const f = filename.trim();
+  if (!f || /[\t\r\n\\]/.test(f)) return false;
+  if (f.startsWith("/") && !f.startsWith("//")) return true;
+  if (!/^https?:\/\//i.test(f)) return false;
 
   try {
-    const parsed = new URL(filename);
+    const parsed = new URL(f);
     if (parsed.username || parsed.password) return false;
     if (isFirstPartyHttpsOrigin(parsed)) return true;
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
+    return allowLoopback && (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
 }
 
-function hasFirstPartyStackOrigin(stack) {
+function stripLeadingSpaces(str) {
+  let i = 0;
+  while (i < str.length && str.charCodeAt(i) === 32) i++;
+  return i === 0 ? str : str.slice(i);
+}
+
+function hasBalancedParens(str) {
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    if (ch === 40) depth++;
+    else if (ch === 41 && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+function isValidGeckoPrefix(prefix) {
+  if (!prefix) return true;
+  const trimmed = prefix.trim().replace(GECKO_ASYNC_CAUSE_REGEX, "").trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower === "global code" || lower === "module code" || lower === "eval code") {
+    return true;
+  }
+  const words = trimmed.split(/\s+/);
+  for (let i = 0; i < words.length - 1; i++) {
+    if (!GECKO_DESCRIPTOR_WORDS.has(words[i].toLowerCase())) {
+      return false;
+    }
+  }
+  const fnWord = words[words.length - 1];
+  return !fnWord.includes(":") && !fnWord.includes("//");
+}
+
+function analyzeStackOrigins(stack, allowLoopback = false) {
+  const result = {
+    hasFirstParty: false,
+    hasWasm: false,
+    hasExternal: false
+  };
   const stackStr = asString(stack);
-  if (!stackStr) return false;
+  if (!stackStr) return result;
 
   const lines = stackStr.split(/\r\n?|\n/);
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
 
-    let candidate = "";
-    const v8Match = line.match(/^at\s+(?:async\s+)?(?:[^(]*\()?(https:\/\/[^\s)]+)/i);
-    if (v8Match) {
-      candidate = v8Match[1];
+    let token = "";
+    let isFramed = false;
+
+    if (line.startsWith("at ")) {
+      let rest = stripLeadingSpaces(line.slice(3));
+      if (rest.startsWith("async ")) {
+        rest = stripLeadingSpaces(rest.slice(6));
+      }
+      if (!rest) continue;
+
+      if (rest.endsWith(")")) {
+        const openIdx = rest.lastIndexOf(" (");
+        if (openIdx > 0 && hasBalancedParens(rest.slice(0, openIdx))) {
+          token = rest.slice(openIdx + 2, -1);
+          isFramed = true;
+        } else if (rest.startsWith("(")) {
+          token = rest.slice(1, -1);
+          isFramed = true;
+        } else {
+          token = rest;
+          isFramed = false;
+        }
+      } else {
+        token = rest;
+        isFramed = false;
+      }
+    } else if (!/\s/.test(line) && BARE_URI_PREFIX_REGEX.test(line)) {
+      token = line;
+      isFramed = false;
     } else {
-      const geckoMatch = line.match(/^(?:(?:global|module|eval)\s+code|[^\s@]*)@(https:\/\/[^\s)]+)/i);
-      if (geckoMatch) {
-        candidate = geckoMatch[1];
-      } else if (/^https:\/\//i.test(line)) {
-        const bareMatch = line.match(/^(https:\/\/[^\s)]+)/i);
-        if (bareMatch) candidate = bareMatch[1];
+      const atIdx = line.indexOf("@");
+      if (atIdx !== -1) {
+        const prefix = line.slice(0, atIdx);
+        if (isValidGeckoPrefix(prefix)) {
+          token = line.slice(atIdx + 1);
+          isFramed = true;
+        }
       }
     }
 
-    if (!candidate) continue;
+    if (!token || /\s/.test(token) || !URI_SCHEME_PREFIX_REGEX.test(token)) continue;
 
-    const locMatch = candidate.match(/^(https:\/\/[^\s)]+?)(?::\d+){1,2}$/i);
-    if (!locMatch) continue;
+    const locMatch = token.match(LOC_SUFFIX_REGEX);
+    if (!locMatch && !isFramed) continue;
 
-    try {
-      const parsed = new URL(locMatch[1]);
-      if (isFirstPartyHttpsOrigin(parsed)) {
-        return true;
-      }
-    } catch {
-      // Ignore malformed frame URLs
+    const frameUrl = locMatch ? token.slice(0, locMatch.index) : token;
+    if (/^wasm:\/\/wasm\//i.test(frameUrl)) {
+      result.hasWasm = true;
+      continue;
     }
+
+    if (HTTP_AUTHORITY_PATH_REGEX.test(frameUrl)) {
+      try {
+        const parsed = new URL(frameUrl);
+        if (
+          isFirstPartyHttpsOrigin(parsed) ||
+          (allowLoopback && !parsed.username && !parsed.password && isLoopbackHost(parsed.hostname))
+        ) {
+          result.hasFirstParty = true;
+          continue;
+        }
+      } catch {
+        // Ignore malformed frame URLs and fall through to external
+      }
+    }
+
+    result.hasExternal = true;
   }
-  return false;
+  return result;
 }
 
 function resolveCorsOrigin(request) {
@@ -238,25 +329,37 @@ function truncate(str, maxLen) {
   return s.length > maxLen ? s.slice(0, maxLen - 3) + "..." : s;
 }
 
-function isExtensionOrNoise(filename, message, blockedURI, stack, sample, directive) {
+function isExtensionOrNoise(filename, message, blockedURI, stack, sample, directive, allowLoopback = false) {
   const msgStr = asString(message);
   if (msgStr === "Script error.") return true;
 
+  const fileStr = asString(filename);
+  const blockedStr = asString(blockedURI);
+  const stackStr = asString(stack);
   const sampleStr = asString(sample);
   const dirStr = asString(directive);
 
-  // Note: sampleStr intentionally omitted from targets to prevent content false-positives
-  const targets = [
-    asString(filename),
-    msgStr,
-    asString(blockedURI),
-    asString(stack)
-  ];
+  const uriTargets = [fileStr, blockedStr];
+  for (const u of uriTargets) {
+    const trimmed = u.trim();
+    if (!trimmed) continue;
+    if (
+      INJECTED_URI_SCHEME_REGEX.test(trimmed) ||
+      trimmed.includes("cloudflareinsights.com") ||
+      trimmed.includes(":2096") ||
+      (trimmed.includes("wasm_exec.js") && /unexpected token/i.test(trimmed))
+    ) {
+      return true;
+    }
+  }
 
-  for (const s of targets) {
+  // Note: sampleStr intentionally omitted from targets to prevent content false-positives
+  const textTargets = [msgStr, stackStr];
+  for (const s of textTargets) {
     if (!s) continue;
     if (
-      s.includes("extension:") ||
+      INJECTED_TEXT_SCHEME_REGEX.test(s) ||
+      WEBVIEW_BRIDGE_NOISE_REGEX.test(s) ||
       s.includes("cloudflareinsights.com") ||
       s.includes(":2096") ||
       (s.includes("wasm_exec.js") && /unexpected token/i.test(s))
@@ -268,14 +371,14 @@ function isExtensionOrNoise(filename, message, blockedURI, stack, sample, direct
   const isTrustedTypes =
     dirStr.startsWith("trusted-types") ||
     dirStr.startsWith("require-trusted-types-for") ||
-    blockedURI === "trusted-types-policy" ||
-    blockedURI === "trusted-types-sink";
+    blockedStr === "trusted-types-policy" ||
+    blockedStr === "trusted-types-sink";
 
   if (isTrustedTypes) {
     // 1. Drop known third-party extension policy names (only evaluated for policy creations)
     const isPolicyCreation =
-      blockedURI === "trusted-types-policy" ||
-      (dirStr.startsWith("trusted-types") && blockedURI !== "trusted-types-sink");
+      blockedStr === "trusted-types-policy" ||
+      (dirStr.startsWith("trusted-types") && blockedStr !== "trusted-types-sink");
 
     if (isPolicyCreation && sampleStr) {
       if (KNOWN_EXTENSION_POLICIES.test(sampleStr) || UUID_REGEX.test(sampleStr)) {
@@ -284,7 +387,7 @@ function isExtensionOrNoise(filename, message, blockedURI, stack, sample, direct
     }
 
     // 2. Drop any Trusted Types violation originating from missing, anonymous, or third-party sources
-    if (!isFirstPartySource(asString(filename))) {
+    if (!isFirstPartySource(fileStr, allowLoopback)) {
       return true;
     }
   }
@@ -350,6 +453,7 @@ function isLegacyWasmEvalCsp(directive, blocked, isLegacyWasmClient) {
 function normalizeReports(rawJson, clientInfo = {}) {
   const reports = [];
   const isLegacyWasmClient = isPreWasmUnsafeEvalClient(clientInfo);
+  const allowLoopback = Boolean(clientInfo && clientInfo.isLocal);
 
   // 1. W3C Reporting API (Array)
   if (Array.isArray(rawJson)) {
@@ -366,7 +470,7 @@ function normalizeReports(rawJson, clientInfo = {}) {
         const columnNumber = asString(body.columnNumber);
 
         if (isLegacyWasmEvalCsp(directive, blockedURL, isLegacyWasmClient)) continue;
-        if (isExtensionOrNoise(sourceFile, "", blockedURL, "", sample, directive)) continue;
+        if (isExtensionOrNoise(sourceFile, "", blockedURL, "", sample, directive, allowLoopback)) continue;
         reports.push({
           category: "csp",
           type: "csp_violation",
@@ -394,7 +498,7 @@ function normalizeReports(rawJson, clientInfo = {}) {
 
     if (
       !isLegacyWasmEvalCsp(directive, blockedURI, isLegacyWasmClient) &&
-      !isExtensionOrNoise(sourceFile, "", blockedURI, "", sample, directive)
+      !isExtensionOrNoise(sourceFile, "", blockedURI, "", sample, directive, allowLoopback)
     ) {
       reports.push({
         category: "csp",
@@ -427,7 +531,7 @@ function normalizeReports(rawJson, clientInfo = {}) {
     const resolvedType = type || "unknown_error";
     const resolvedMessage = message || "Unknown error";
 
-    if (isExtensionOrNoise(filename, resolvedMessage, url, stack)) return reports;
+    if (isExtensionOrNoise(filename, resolvedMessage, url, stack, "", "", allowLoopback)) return reports;
     if (resolvedType === "unknown_error" && resolvedMessage === "Unknown error" && !stack) return reports;
     if (resolvedType === "sw_registration_failure" && (
       /rejected|not supported|security|trustedscripturl|trusted types/i.test(resolvedMessage) ||
@@ -449,7 +553,20 @@ function normalizeReports(rawJson, clientInfo = {}) {
       resolvedType === "sw_install_failure";
 
     if (!isExemptFirstPartyDiag) {
-      const hasFirstPartyOrigin = isFirstPartySource(filename) || hasFirstPartyStackOrigin(stack);
+      const trimmedFilename = filename.trim();
+      const isFirstPartyFile = isFirstPartySource(trimmedFilename, allowLoopback);
+      const isWasmFile = WASM_FILENAME_REGEX.test(trimmedFilename);
+
+      if (trimmedFilename && !isFirstPartyFile && !isWasmFile && URI_SCHEME_PREFIX_REGEX.test(trimmedFilename)) {
+        return reports;
+      }
+
+      const stackOrigins = analyzeStackOrigins(stack, allowLoopback);
+      if (!isFirstPartyFile && !isWasmFile && stackOrigins.hasExternal && !stackOrigins.hasFirstParty && !stackOrigins.hasWasm) {
+        return reports;
+      }
+
+      const hasFirstPartyOrigin = isFirstPartyFile || stackOrigins.hasFirstParty;
       if (!hasFirstPartyOrigin && (
         PERMISSION_STORAGE_NOISE_REGEX.test(resolvedMessage) ||
         TRANSIENT_NETWORK_NOISE_REGEX.test(resolvedMessage) ||
@@ -640,6 +757,7 @@ export async function onRequestPost(context) {
   }
 
   const clientInfo = extractClientInfo(request);
+  clientInfo.isLocal = isLocal;
   const reports = normalizeReports(parsed, clientInfo);
   const webhookUrl = context.env?.DISCORD_WEBHOOK_URL || context.env?.ALERT_WEBHOOK_URL;
 

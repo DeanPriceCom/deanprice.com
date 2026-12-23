@@ -638,6 +638,14 @@ describe("functions/api/report.js", () => {
         },
       },
       {
+        label: "authority-port without path spoofed stack",
+        body: {
+          type: "unhandled_rejection",
+          reason: "Failed to fetch",
+          stack: "TypeError: Failed to fetch\n    at https://www.deanprice.com:8443",
+        },
+      },
+      {
         label: "wasm_hydration_error transient Failed to fetch",
         body: {
           type: "wasm_hydration_error",
@@ -658,6 +666,813 @@ describe("functions/api/report.js", () => {
         assert.equal((await onRequestPost(ctx)).status, 204);
         await ctx.flush();
         assert.equal(webhookCalls.length, 0, `Expected suppression for ${tc.label}`);
+      });
+    }
+  });
+
+  it("suppresses in-app browser, WebView bridge, external-script, and prod-loopback noise while preserving first-party & WASM failures", async () => {
+    const fbIabHeaders = {
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 16; SM-S908E Build/BP2A.250605.031.A3) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.104 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/591.1.0.61.56;IABMV/1;] FBNV/500",
+      "Sec-CH-UA": '"Android WebView";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+    };
+
+    const suppressCases = [
+      {
+        label: "Facebook Android IAB iabjs:// postMessage bridge teardown",
+        headers: fbIabHeaders,
+        body: {
+          type: "uncaught_error",
+          message: "Uncaught Error: Error invoking postMessage: Java object is gone",
+          filename: "iabjs://navigation_performance_logger_android",
+          lineno: 1,
+          colno: 11722,
+          stack: "Error: Error invoking postMessage: Java object is gone\n    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)\n    at sendJsBlockingTimeMessage (iabjs://navigation_performance_logger_android:1:16303)\n    at iabjs://navigation_performance_logger_android:1:20760",
+          url: "/",
+        },
+      },
+      {
+        label: "Android WebView Java bridge teardown without sourceURL",
+        headers: fbIabHeaders,
+        body: {
+          type: "uncaught_error",
+          message: "Uncaught Error: Error invoking postMessage: Java object is gone",
+          filename: "https://www.deanprice.com/",
+          lineno: 1,
+          colno: 120,
+          url: "/",
+        },
+      },
+      {
+        label: "iOS WKWebView user-script uncaught_error",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: undefined is not an object",
+          filename: "user-script:1",
+          lineno: 1,
+          colno: 42,
+          stack: "sendMetric@user-script:1:42",
+          url: "/",
+        },
+      },
+      {
+        label: "iOS webkit-masked-url unhandled_rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: null is not an object",
+          stack: "@webkit-masked-url://hidden/:1:15",
+          url: "/",
+        },
+      },
+      {
+        label: "unknown in-app browser scheme filename",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "ReferenceError: bridge is not defined",
+          filename: "snapjs://perf_logger",
+          lineno: 1,
+          colno: 88,
+          stack: "ReferenceError: bridge is not defined\n    at report (snapjs://perf_logger:1:88)",
+          url: "/",
+        },
+      },
+      {
+        label: "third-party injected HTTPS script uncaught_error",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: Cannot read properties of null",
+          filename: "https://gc.kis.v2.scr.kaspersky-labs.com/injected.js",
+          lineno: 1,
+          colno: 400,
+          url: "/",
+        },
+      },
+      {
+        label: "external wrapper filename dropped unconditionally",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: bad state",
+          filename: "https://proxy.example/wrap.js",
+          stack: "TypeError: bad state\n    at wrap (https://proxy.example/wrap.js:1:10)\n    at initWasm (https://www.deanprice.com/wasm_exec.js:410:12)",
+          url: "/",
+        },
+      },
+      {
+        label: "protocol-relative filename",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: bad read",
+          filename: "//evil.example/x.js",
+          url: "/",
+        },
+      },
+      {
+        label: "invalid wasm://fake filename",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "RuntimeError: fake",
+          filename: "wasm://fake",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 third-party-only unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: Cannot read properties of undefined",
+          stack: "TypeError: Cannot read properties of undefined\n    at track (https://third-party.example/inject.js:1:250)",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox callback third-party-only unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: callback failure",
+          stack: "track/<@https://third-party.example/inject.js:1:42",
+          url: "/",
+        },
+      },
+      {
+        label: "Safari async third-party-only unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: async metric failure",
+          stack: "async sendMetric@https://third-party.example/inject.js:1:42",
+          url: "/",
+        },
+      },
+      {
+        label: "framed scoped-CDN URL containing @",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: scoped pkg failure",
+          stack: "fn@https://unpkg.com/@scope/pkg/inject.js:1:10",
+          url: "/",
+        },
+      },
+      {
+        label: "bare scoped-CDN URL containing @",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: bare scoped pkg failure",
+          stack: "https://unpkg.com/@scope/pkg/inject.js:1:10",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 non-parenthesized trailing ) cannot strip leading char to spoof first-party",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: Failed to fetch",
+          stack: "TypeError: Failed to fetch\n    at ahttps://www.deanprice.com/:1:1)",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 anonymous nested-paren space spoof",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: Failed to fetch",
+          stack: "TypeError: Failed to fetch\n    at (https://evil.com/?a= (https://www.deanprice.com/:1:1))",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 named nested-paren space spoof",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: Failed to fetch",
+          stack: "TypeError: Failed to fetch\n    at fn (https://evil.com/?a= (https://www.deanprice.com/:1:1))",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 parenthesized function name (fn) external stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: x",
+          stack: "TypeError: x\n    at (fn) (https://third-party.example/x.js:1:1)",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox setTimeout handler* external stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: x",
+          stack: "setTimeout handler*track@https://third-party.example/x.js:1:1",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox setTimeout handler* spoofed Error: user@ stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "Failed to fetch",
+          stack: "setTimeout handler*Error: user@https://www.deanprice.com/:1:1",
+          url: "/",
+        },
+      },
+      {
+        label: "single-word Gecko colon prefix Error:user@ spoofed stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "Failed to fetch",
+          stack: "Error:user@https://www.deanprice.com/:1:1",
+          url: "/",
+        },
+      },
+      {
+        label: "production loopback runtime filename",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: local agent error",
+          filename: "http://127.0.0.1:49152/agent.js",
+          url: "/",
+        },
+      },
+      {
+        label: "production loopback runtime stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: local agent rejection",
+          stack: "TypeError: local agent rejection\n    at agent (http://127.0.0.1:49152/agent.js:1:5)",
+          url: "/",
+        },
+      },
+      {
+        label: "production loopback Trusted Types source-file",
+        headers: { "Content-Type": "application/csp-report" },
+        body: {
+          "csp-report": {
+            "document-uri": "https://www.deanprice.com/",
+            "violated-directive": "require-trusted-types-for",
+            "blocked-uri": "trusted-types-sink",
+            "source-file": "http://127.0.0.1:49152/agent.js",
+          },
+        },
+      },
+      {
+        label: "iabjs:// W3C CSP report",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "connect-src",
+            blockedURL: "https://connect.facebook.net/ping",
+            sourceFile: "iabjs://navigation_performance_logger_android",
+            lineNumber: 1,
+            columnNumber: 500,
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare iabjs blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "iabjs",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare user-script blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "user-script",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare webkit-masked-url blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "webkit-masked-url",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare chrome-extension blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "chrome-extension",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare chrome blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "chrome",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare resource blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "resource",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare edge blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "edge",
+          },
+        }],
+      },
+      {
+        label: "CSP3 bare extension blockedURL",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "extension",
+          },
+        }],
+      },
+      {
+        label: "CSP2 colon-only chrome: blocked-uri",
+        headers: { "Content-Type": "application/csp-report" },
+        body: {
+          "csp-report": {
+            "document-uri": "https://www.deanprice.com/",
+            "violated-directive": "script-src",
+            "blocked-uri": "chrome:",
+          },
+        },
+      },
+      {
+        label: "CSP2 colon-only chrome-extension: blocked-uri",
+        headers: { "Content-Type": "application/csp-report" },
+        body: {
+          "csp-report": {
+            "document-uri": "https://www.deanprice.com/",
+            "violated-directive": "script-src",
+            "blocked-uri": "chrome-extension:",
+          },
+        },
+      },
+      {
+        label: "CSP moz-extension:// sourceFile",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "inline",
+            sourceFile: "moz-extension://abc/x.js",
+          },
+        }],
+      },
+      {
+        label: "user-script Legacy CSP report",
+        headers: { "Content-Type": "application/csp-report" },
+        body: {
+          "csp-report": {
+            "document-uri": "https://www.deanprice.com/",
+            "violated-directive": "script-src",
+            "blocked-uri": "inline",
+            "source-file": "user-script:1",
+          },
+        },
+      },
+    ];
+
+    for (const tc of suppressCases) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const ctx = makeContext(
+          new Request(tc.endpoint || "https://www.deanprice.com/api/report", {
+            method: "POST",
+            headers: tc.headers,
+            body: JSON.stringify(tc.body),
+          })
+        );
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 0, `Expected suppression for ${tc.label}`);
+      });
+    }
+
+    const dispatchCases = [
+      {
+        label: "first-party index.html uncaught_error",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "TypeError: Cannot read properties of null",
+          filename: "https://www.deanprice.com/",
+          lineno: 712,
+          colno: 14,
+          stack: "TypeError: Cannot read properties of null\n    at initWasm (https://www.deanprice.com/:712:14)",
+          url: "/",
+        },
+      },
+      {
+        label: "first-party wasm_exec.js uncaught_error",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "ReferenceError: Go is not defined",
+          filename: "https://www.deanprice.com/wasm_exec.js",
+          lineno: 42,
+          colno: 9,
+          url: "/",
+        },
+      },
+      {
+        label: "first-party prose mentioning WebAssembly extension:",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "CompileError: WebAssembly extension: bulk-memory unsupported",
+          filename: "https://www.deanprice.com/wasm_exec.js",
+          lineno: 10,
+          colno: 5,
+          stack: "CompileError: WebAssembly extension: bulk-memory unsupported\n    at initWasm (https://www.deanprice.com/wasm_exec.js:10:5)",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox initWasm/< callback SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "initWasm/<@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox async*initWasm/</< SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "async*initWasm/</<@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox async* gen SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "async* gen@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Safari async initWasm SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "async initWasm@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 parenthesized method name a (b) SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "SecurityError: blocked\n    at a (b) (https://www.deanprice.com/app.js:2:35)",
+          url: "/",
+        },
+      },
+      {
+        label: "first-party document URL containing @ in query string",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "initWasm@https://www.deanprice.com/?e=a@b.com:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "WASM binary trap in V8 bare unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "RuntimeError: unreachable",
+          stack: "RuntimeError: unreachable\n    at wasm://wasm/0002d3a6:wasm-function[17]:0x1a2b",
+          url: "/",
+        },
+      },
+      {
+        label: "WASM binary trap in V8 named unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "RuntimeError: unreachable",
+          stack: "RuntimeError: unreachable\n    at main.wasm.main.trap (wasm://wasm/main.wasm-e0def15a:wasm-function[0]:0x21)",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox WASM frame in unhandled_rejection stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: wasm trap",
+          stack: "main@https://www.deanprice.com/main.wasm:wasm-function[17]:0x1a2b",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox promise callback* SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "promise callback*initWasm@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox anonymous promise callback* SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "promise callback*@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox setTimeout handler* SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "setTimeout handler*runtime.sleepTicks@https://www.deanprice.com/wasm_exec.js:295:12",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox chained promise callback*setTimeout handler* SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "promise callback*setTimeout handler*initWasm@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "Firefox mixed external + promise callback* first-party stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: x",
+          stack: "wrap@https://third-party.example/x.js:1:1\npromise callback*initWasm@https://www.deanprice.com/:850:5",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 parenthesized function name (fn) SecurityError rejection",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: blocked",
+          stack: "SecurityError: blocked\n    at (fn) (https://www.deanprice.com/app.js:1:1)",
+          url: "/",
+        },
+      },
+      {
+        label: "V8 unframed bare URL ending in ) dispatches fail-open",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: bad",
+          stack: "TypeError: bad\n    at https://evil.com/?a=(1)",
+          url: "/",
+        },
+      },
+      {
+        label: "single-word Gecko colon prefix mailto:user@ dispatches fail-open",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "TypeError: bad",
+          stack: "mailto:user@https://evil.com/x.js:1:1",
+          url: "/",
+        },
+      },
+      {
+        label: "first-party filename with bare Error:500 and wa.me lines in stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "Error: bad response",
+          filename: "https://www.deanprice.com/",
+          stack: "Error:500\nhttps://wa.me/447700900000",
+          url: "/",
+        },
+      },
+      {
+        label: "frameless unhandled_rejection with bare Error:500 and wa.me lines in stack",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "Error: bad response",
+          stack: "Error:500\nhttps://wa.me/447700900000",
+          url: "/",
+        },
+      },
+      {
+        label: "loopback filename and stack on local IPv6 dev endpoint",
+        endpoint: "http://[::1]:8080/api/report",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "uncaught_error",
+          message: "SecurityError: local test",
+          filename: "http://[::1]:8080/wasm_exec.js",
+          stack: "SecurityError: local test\n    at initWasm (http://[::1]:8080/wasm_exec.js:10:5)",
+          url: "/",
+        },
+      },
+      {
+        label: "loopback stack without filename on local IPv6 dev endpoint",
+        endpoint: "http://[::1]:8080/api/report",
+        headers: { "Content-Type": "application/json" },
+        body: {
+          type: "unhandled_rejection",
+          reason: "SecurityError: local stack test",
+          stack: "SecurityError: local stack test\n    at initWasm (http://[::1]:8080/wasm_exec.js:10:5)",
+          url: "/",
+        },
+      },
+      {
+        label: "loopback Trusted Types source-file on local IPv6 dev endpoint",
+        endpoint: "http://[::1]:8080/api/report",
+        headers: { "Content-Type": "application/csp-report" },
+        body: {
+          "csp-report": {
+            "document-uri": "http://[::1]:8080/",
+            "violated-directive": "require-trusted-types-for",
+            "blocked-uri": "trusted-types-sink",
+            "source-file": "http://[::1]:8080/wasm_exec.js",
+          },
+        },
+      },
+      {
+        label: "genuine first-party W3C CSP injection",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "https://evil.example/inject.js",
+            sourceFile: "https://www.deanprice.com/",
+            lineNumber: 1,
+            columnNumber: 1,
+          },
+        }],
+      },
+      {
+        label: "CSP blockedURL containing ?ref=chrome://settings",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "https://evil.example/x.js?ref=chrome://settings",
+            sourceFile: "https://www.deanprice.com/",
+          },
+        }],
+      },
+      {
+        label: "CSP blockedURL containing foo-extension:bar.js",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "https://evil.example/foo-extension:bar.js",
+            sourceFile: "https://www.deanprice.com/",
+          },
+        }],
+      },
+      {
+        label: "CSP blockedURL on chrome-extension-helper.example host",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [{
+          type: "csp-violation",
+          body: {
+            documentURL: "https://www.deanprice.com/",
+            effectiveDirective: "script-src",
+            blockedURL: "https://chrome-extension-helper.example/x.js",
+            sourceFile: "https://www.deanprice.com/",
+          },
+        }],
+      },
+    ];
+
+    for (const tc of dispatchCases) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const ctx = makeContext(
+          new Request(tc.endpoint || "https://www.deanprice.com/api/report", {
+            method: "POST",
+            headers: tc.headers,
+            body: JSON.stringify(tc.body),
+          })
+        );
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 1, `Expected dispatch for ${tc.label}`);
+      });
+    }
+  });
+
+  it("parses pathological ~9.8 KB stacks in linear time without ReDoS (< 50 ms each)", async () => {
+    const cases = [
+      { label: "at + spaces + x", stack: "at" + " ".repeat(9600) + "x" },
+      { label: "at + tabs + x", stack: "at" + "\t".repeat(4800) + "x" },
+      { label: "repeated space-parens", stack: "at " + " (".repeat(4800) + ")" },
+      { label: "repeated @ signs", stack: "a" + "@".repeat(9600) + "b" },
+    ];
+
+    for (const tc of cases) {
+      await withMockedReportEnv(async () => {
+        const req = new Request("https://www.deanprice.com/api/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "unhandled_rejection",
+            reason: "Failed to fetch",
+            stack: tc.stack,
+          }),
+        });
+        const ctx = makeContext(req);
+        const start = performance.now();
+        const res = await onRequestPost(ctx);
+        await ctx.flush();
+        const elapsedMs = performance.now() - start;
+        assert.equal(res.status, 204);
+        assert.ok(elapsedMs < 50, `Expected linear-time parsing (< 50 ms) for ${tc.label}, took ${elapsedMs.toFixed(2)} ms`);
       });
     }
   });
@@ -1073,7 +1888,14 @@ describe("index.html wasm-engine script", () => {
           return true;
         },
       },
-      location: { hostname: "www.deanprice.com", pathname: "/", search: "", host: "www.deanprice.com" },
+      location: {
+        origin: "https://www.deanprice.com",
+        protocol: "https:",
+        hostname: "www.deanprice.com",
+        pathname: "/",
+        search: "",
+        host: "www.deanprice.com",
+      },
       document: {
         readyState: "complete",
         documentElement: { dataset: {} },
@@ -1202,7 +2024,7 @@ describe("index.html wasm-engine script", () => {
     assert.equal(bare.elementsById["shield-blocked"].hidden, false);
   });
 
-  it("forwards stack on unhandledrejection and suppresses extension stacks", () => {
+  it("forwards stack on unhandledrejection and suppresses extension/IAB/WebView stacks", () => {
     const h = createIndexHarness();
     const firstPartyErr = new Error("SecurityError: blocked");
     firstPartyErr.stack = "SecurityError: blocked\n    at initWasm (https://www.deanprice.com/:850:5)";
@@ -1212,9 +2034,218 @@ describe("index.html wasm-engine script", () => {
     assert.equal(h.beacons[0].body.type, "unhandled_rejection");
     assert.equal(h.beacons[0].body.stack, firstPartyErr.stack);
 
-    const extErr = new Error("Permission denied");
-    extErr.stack = "Error: Permission denied\n    at chrome-extension://abcdef/content.js:12:3";
-    h.windowListeners.unhandledrejection({ reason: extErr });
-    assert.equal(h.beacons.length, 1, "Expected extension stack rejection to be suppressed on client");
+    const noisyRejections = [
+      {
+        label: "chrome-extension stack",
+        err: Object.assign(new Error("Permission denied"), {
+          stack: "Error: Permission denied\n    at chrome-extension://abcdef/content.js:12:3",
+        }),
+      },
+      {
+        label: "Facebook Android IAB iabjs:// stack",
+        err: Object.assign(new Error("Error invoking postMessage: Java object is gone"), {
+          stack: "Error: Error invoking postMessage: Java object is gone\n    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)",
+        }),
+      },
+      {
+        label: "WebKit user-script stack",
+        err: Object.assign(new Error("Script failure"), {
+          stack: "run@user-script:1:42",
+        }),
+      },
+      {
+        label: "WebKit masked URL stack",
+        err: Object.assign(new Error("Script failure"), {
+          stack: "@webkit-masked-url://hidden/:1:10",
+        }),
+      },
+    ];
+
+    for (const tc of noisyRejections) {
+      h.windowListeners.unhandledrejection({ reason: tc.err });
+      assert.equal(h.beacons.length, 1, `Expected ${tc.label} rejection to be suppressed on client`);
+    }
+  });
+
+  it("restricts uncaught_error beacons to same-origin/WASM scripts and suppresses IAB/WebView bridge noise", () => {
+    const h = createIndexHarness();
+
+    const noisyErrors = [
+      {
+        label: "Facebook Android IAB iabjs:// error",
+        event: {
+          message: "Uncaught Error: Error invoking postMessage: Java object is gone",
+          filename: "iabjs://navigation_performance_logger_android",
+          lineno: 1,
+          colno: 11722,
+          error: Object.assign(new Error("Error invoking postMessage: Java object is gone"), {
+            stack: "Error: Error invoking postMessage: Java object is gone\n    at sendDataToNative (iabjs://navigation_performance_logger_android:1:11722)",
+          }),
+        },
+      },
+      {
+        label: "Android WebView bridge teardown without sourceURL",
+        event: {
+          message: "Uncaught Error: Error invoking postMessage: Java object is gone",
+          filename: "https://www.deanprice.com/",
+          lineno: 1,
+          colno: 10,
+          error: null,
+        },
+      },
+      {
+        label: "chrome-extension error",
+        event: {
+          message: "TypeError: bad read",
+          filename: "chrome-extension://abcdef/content.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "third-party injected HTTPS script",
+        event: {
+          message: "TypeError: bad read",
+          filename: "https://third-party.example/inject.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "origin prefix spoofing filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "https://www.deanprice.com.evil.example/x.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "non-matching port origin filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "https://www.deanprice.com:8443/wasm_exec.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "userinfo origin spoofing filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "https://www.deanprice.com@evil.com/x.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "protocol-relative filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "//evil.example/x.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "backslash protocol-relative filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "/\\evil.com/x.js",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "invalid wasm://fake filename",
+        event: {
+          message: "RuntimeError: fake",
+          filename: "wasm://fake",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+      {
+        label: "WebKit user-script filename",
+        event: {
+          message: "TypeError: bad read",
+          filename: "user-script:1",
+          lineno: 1,
+          colno: 1,
+          error: null,
+        },
+      },
+    ];
+
+    for (const tc of noisyErrors) {
+      h.windowListeners.error(tc.event);
+      assert.equal(h.beacons.length, 0, `Expected ${tc.label} to be suppressed on client`);
+    }
+
+    const validErrors = [
+      { label: "root document", filename: "https://www.deanprice.com/", message: "TypeError: root bug" },
+      { label: "root with query", filename: "https://www.deanprice.com/?country=GB", message: "TypeError: query bug" },
+      { label: "wasm_exec.js", filename: "https://www.deanprice.com/wasm_exec.js", message: "ReferenceError: glue bug" },
+      { label: "relative script path", filename: "/wasm_exec.js", message: "RangeError: rel bug" },
+      { label: "wasm:// frame", filename: "wasm://wasm/0002d3a6", message: "RuntimeError: unreachable" },
+      {
+        label: "Firefox WebAssembly.instantiate filename",
+        filename: "https://www.deanprice.com/ line 857 > WebAssembly.instantiate",
+        message: "RuntimeError: unreachable",
+      },
+      {
+        label: "first-party prose mentioning WebAssembly extension:",
+        filename: "https://www.deanprice.com/wasm_exec.js",
+        message: "CompileError: WebAssembly extension: bulk-memory unsupported",
+      },
+    ];
+
+    for (const tc of validErrors) {
+      const fresh = createIndexHarness();
+      fresh.windowListeners.error({
+        message: tc.message,
+        filename: tc.filename,
+        lineno: 10,
+        colno: 5,
+        error: new Error(tc.message),
+      });
+      assert.equal(fresh.beacons.length, 1, `Expected genuine ${tc.label} error to be reported`);
+      assert.equal(fresh.beacons[0].body.type, "uncaught_error");
+      assert.equal(fresh.beacons[0].body.filename, tc.filename);
+    }
+
+    // Verify protocol + '//' + host fallback when location.origin is absent
+    const legacyLoc = createIndexHarness();
+    delete legacyLoc.g.location.origin;
+    legacyLoc.windowListeners.error({
+      message: "TypeError: fallback origin bug",
+      filename: "https://www.deanprice.com/wasm_exec.js",
+      lineno: 12,
+      colno: 4,
+      error: new Error("TypeError: fallback origin bug"),
+    });
+    assert.equal(legacyLoc.beacons.length, 1, "Expected protocol+host fallback to report same-origin script");
+
+    // Verify opaque "null" origin rejects origin-compared filenames (including literal "null/x.js" and "null")
+    const opaqueOrigin = createIndexHarness();
+    opaqueOrigin.g.location.origin = "null";
+    for (const filename of ["null/x.js", "null", "https://www.deanprice.com/wasm_exec.js"]) {
+      opaqueOrigin.windowListeners.error({
+        message: "TypeError: opaque origin bug",
+        filename,
+        lineno: 1,
+        colno: 1,
+        error: null,
+      });
+    }
+    assert.equal(opaqueOrigin.beacons.length, 0, "Expected opaque origin 'null' to suppress origin-compared filenames");
   });
 });
