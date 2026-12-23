@@ -52,7 +52,7 @@ if ! command -v tinygo >/dev/null 2>&1; then
         TINYGO_SHA256="e156d1d93a376eef639a4143d13be07e8c463fb6cf2d7d447698ed4474d23e91"
         if [ ! -d "${TOOLS_DIR}/tinygo/bin" ]; then
             echo "==> TinyGo not found in PATH. Downloading TinyGo v${TINYGO_VERSION}..."
-            curl -fsSL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" -o "${TOOLS_DIR}/tinygo.tar.gz"
+            curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" -o "${TOOLS_DIR}/tinygo.tar.gz"
             echo "${TINYGO_SHA256}  ${TOOLS_DIR}/tinygo.tar.gz" | sha256sum -c -
             tar -xzf "${TOOLS_DIR}/tinygo.tar.gz" -C "${TOOLS_DIR}"
             rm -f "${TOOLS_DIR}/tinygo.tar.gz"
@@ -75,7 +75,7 @@ if ! command -v wasm-opt >/dev/null 2>&1; then
         BINARYEN_DIR="binaryen-${BINARYEN_VERSION}"
         if [ ! -d "${TOOLS_DIR}/${BINARYEN_DIR}/bin" ]; then
             echo "==> wasm-opt not found in PATH. Downloading Binaryen ${BINARYEN_VERSION}..."
-            curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" -o "${TOOLS_DIR}/binaryen.tar.gz"
+            curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" -o "${TOOLS_DIR}/binaryen.tar.gz"
             echo "${BINARYEN_SHA256}  ${TOOLS_DIR}/binaryen.tar.gz" | sha256sum -c -
             tar -xzf "${TOOLS_DIR}/binaryen.tar.gz" -C "${TOOLS_DIR}"
             rm -f "${TOOLS_DIR}/binaryen.tar.gz"
