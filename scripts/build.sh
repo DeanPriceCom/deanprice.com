@@ -40,7 +40,17 @@ esac
 echo "==> Build mode: ${BUILD_MODE}"
 
 TOOLS_DIR="$(pwd)/.tools"
-mkdir -p "${TOOLS_DIR}"
+
+require_linux_amd64_for_tools() {
+    local tool_desc="$1"
+    local os_name arch_name
+    os_name="$(uname -s 2>/dev/null || echo unknown)"
+    arch_name="$(uname -m 2>/dev/null || echo unknown)"
+    if [ "${os_name}" != "Linux" ] || [ "${arch_name}" != "x86_64" ]; then
+        echo "FATAL: ${tool_desc} not found in PATH, and automatic fallback downloads only support linux-amd64 (detected ${os_name}/${arch_name}). Please install ${tool_desc} in PATH." >&2
+        exit 1
+    fi
+}
 
 # 1. Resolve & Cache TinyGo if not in PATH
 TINYGO_CMD="tinygo"
@@ -50,7 +60,9 @@ if ! command -v tinygo >/dev/null 2>&1; then
     else
         TINYGO_VERSION="0.41.1"
         TINYGO_SHA256="e156d1d93a376eef639a4143d13be07e8c463fb6cf2d7d447698ed4474d23e91"
+        require_linux_amd64_for_tools "TinyGo v${TINYGO_VERSION}"
         if [ ! -d "${TOOLS_DIR}/tinygo/bin" ]; then
+            mkdir -p "${TOOLS_DIR}"
             echo "==> TinyGo not found in PATH. Downloading TinyGo v${TINYGO_VERSION}..."
             curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" -o "${TOOLS_DIR}/tinygo.tar.gz"
             echo "${TINYGO_SHA256}  ${TOOLS_DIR}/tinygo.tar.gz" | sha256sum -c -
@@ -73,7 +85,9 @@ if ! command -v wasm-opt >/dev/null 2>&1; then
         BINARYEN_VERSION="version_126"
         BINARYEN_SHA256="e487e0eac1f02a6739816c617270b033e5d3f8ca90439301fd0286460322fd76"
         BINARYEN_DIR="binaryen-${BINARYEN_VERSION}"
+        require_linux_amd64_for_tools "Binaryen ${BINARYEN_VERSION} (wasm-opt)"
         if [ ! -d "${TOOLS_DIR}/${BINARYEN_DIR}/bin" ]; then
+            mkdir -p "${TOOLS_DIR}"
             echo "==> wasm-opt not found in PATH. Downloading Binaryen ${BINARYEN_VERSION}..."
             curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" -o "${TOOLS_DIR}/binaryen.tar.gz"
             echo "${BINARYEN_SHA256}  ${TOOLS_DIR}/binaryen.tar.gz" | sha256sum -c -

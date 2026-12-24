@@ -1477,6 +1477,187 @@ describe("functions/api/report.js", () => {
     }
   });
 
+  it("drops foreign/null/prod-loopback Origin on custom telemetry while allowing first-party, absent Origin, and local loopback", async () => {
+    const blockedCases = [
+      {
+        label: "foreign https Origin on prod",
+        endpoint: "https://www.deanprice.com/api/report",
+        origin: "https://evil.example",
+      },
+      {
+        label: "opaque null Origin on prod",
+        endpoint: "https://www.deanprice.com/api/report",
+        origin: "null",
+      },
+      {
+        label: "loopback Origin against prod host",
+        endpoint: "https://www.deanprice.com/api/report",
+        origin: "http://localhost:8080",
+      },
+    ];
+
+    for (const tc of blockedCases) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const req = new Request(tc.endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain", Origin: tc.origin },
+          body: JSON.stringify({ type: "wasm_hydration_error", message: "Spoofed beacon" }),
+        });
+        const ctx = makeContext(req);
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 0, `Expected drop for ${tc.label}`);
+      });
+    }
+
+    const allowedCases = [
+      {
+        label: "canonical www Origin",
+        endpoint: "https://www.deanprice.com/api/report",
+        headers: { "Content-Type": "text/plain", Origin: "https://www.deanprice.com" },
+      },
+      {
+        label: "canonical apex Origin",
+        endpoint: "https://www.deanprice.com/api/report",
+        headers: { "Content-Type": "text/plain", Origin: "https://deanprice.com" },
+      },
+      {
+        label: "alias ccTLD Origin",
+        endpoint: "https://www.deanprice.com/api/report",
+        headers: { "Content-Type": "text/plain", Origin: "https://deanprice.uk" },
+      },
+      {
+        label: "absent Origin",
+        endpoint: "https://www.deanprice.com/api/report",
+        headers: { "Content-Type": "application/json" },
+      },
+      {
+        label: "loopback Origin against loopback endpoint",
+        endpoint: "http://localhost:8080/api/report",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost:8080" },
+      },
+    ];
+
+    for (const tc of allowedCases) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const req = new Request(tc.endpoint, {
+          method: "POST",
+          headers: tc.headers,
+          body: JSON.stringify({ type: "wasm_hydration_error", message: `Allowed: ${tc.label}` }),
+        });
+        const ctx = makeContext(req);
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 1, `Expected dispatch for ${tc.label}`);
+        assert.ok(webhookCalls[0].init.signal instanceof AbortSignal, `Expected AbortSignal timeout on Discord fetch for ${tc.label}`);
+      });
+    }
+  });
+
+  it("binds browser-report Content-Types to CSP/Reporting payload shapes and rejects non-first-party document URLs", async () => {
+    const droppedCases = [
+      {
+        label: "custom telemetry smuggled under application/csp-report",
+        contentType: "application/csp-report",
+        body: { type: "wasm_hydration_error", message: "Smuggled custom telemetry" },
+      },
+      {
+        label: "custom telemetry smuggled under application/reports+json",
+        contentType: "application/reports+json; charset=utf-8",
+        body: { type: "wasm_hydration_error", message: "Smuggled custom telemetry" },
+      },
+      {
+        label: "array-shaped csp-report object",
+        contentType: "application/csp-report",
+        body: { "csp-report": [] },
+      },
+      {
+        label: "third-party document-uri in legacy CSP report",
+        contentType: "application/csp-report",
+        body: {
+          "csp-report": {
+            "document-uri": "https://evil.example/trap",
+            "violated-directive": "script-src 'none'",
+            "blocked-uri": "inline",
+          },
+        },
+      },
+      {
+        label: "third-party documentURL in W3C Reporting API batch",
+        contentType: "application/reports+json",
+        body: [
+          {
+            type: "csp-violation",
+            body: {
+              documentURL: "https://evil.example/trap",
+              effectiveDirective: "script-src",
+              blockedURL: "inline",
+            },
+          },
+        ],
+      },
+    ];
+
+    for (const tc of droppedCases) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const req = new Request("https://www.deanprice.com/api/report", {
+          method: "POST",
+          headers: { "Content-Type": tc.contentType, Origin: "https://evil.example" },
+          body: JSON.stringify(tc.body),
+        });
+        const ctx = makeContext(req);
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 0, `Expected drop for ${tc.label}`);
+      });
+    }
+
+    // Valid first-party CSP / W3C reports still dispatch even when Origin is absent or null
+    const validReports = [
+      {
+        label: "first-party legacy CSP report with null Origin",
+        contentType: "application/csp-report",
+        headers: { "Content-Type": "application/csp-report", Origin: "null" },
+        body: {
+          "csp-report": {
+            "document-uri": "https://www.deanprice.com/",
+            "violated-directive": "script-src 'self'",
+            "blocked-uri": "https://cdn.example/bad.js",
+          },
+        },
+      },
+      {
+        label: "first-party W3C Reporting API report",
+        contentType: "application/reports+json",
+        headers: { "Content-Type": "application/reports+json" },
+        body: [
+          {
+            type: "csp-violation",
+            body: {
+              documentURL: "https://deanprice.uk/",
+              effectiveDirective: "script-src",
+              blockedURL: "https://cdn.example/bad.js",
+            },
+          },
+        ],
+      },
+    ];
+
+    for (const tc of validReports) {
+      await withMockedReportEnv(async (webhookCalls) => {
+        const req = new Request("https://www.deanprice.com/api/report", {
+          method: "POST",
+          headers: tc.headers,
+          body: JSON.stringify(tc.body),
+        });
+        const ctx = makeContext(req);
+        assert.equal((await onRequestPost(ctx)).status, 204);
+        await ctx.flush();
+        assert.equal(webhookCalls.length, 1, `Expected dispatch for ${tc.label}`);
+      });
+    }
+  });
+
   it("returns 405 Method Not Allowed on GET /api/report", async () => {
     const res = await onReportFallback({
       request: new Request("https://www.deanprice.com/api/report", { method: "GET" }),

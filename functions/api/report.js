@@ -123,7 +123,7 @@ function isFirstPartyHttpsOrigin(parsed) {
   return isCanonicalHost(host) || isPagesDevHost(host);
 }
 
-function isAllowedCorsOrigin(origin) {
+function isAllowedTelemetryOrigin(origin, allowLoopback = false) {
   if (!origin || typeof origin !== "string") return false;
   if (!/^https?:\/\//i.test(origin)) return false;
 
@@ -132,10 +132,21 @@ function isAllowedCorsOrigin(origin) {
     if (parsed.origin !== origin) return false;
     if (parsed.username || parsed.password) return false;
     if (isFirstPartyHttpsOrigin(parsed)) return true;
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
+    return allowLoopback && (parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
+}
+
+function isAllowedCorsOrigin(origin) {
+  return isAllowedTelemetryOrigin(origin, true);
+}
+
+function getBrowserReportType(request) {
+  const raw = asString(request.headers.get("content-type")).split(";")[0].trim().toLowerCase();
+  if (raw === "application/reports+json") return "reports+json";
+  if (raw === "application/csp-report") return "csp-report";
+  return "";
 }
 
 function isFirstPartySource(filename, allowLoopback = false) {
@@ -454,6 +465,24 @@ function normalizeReports(rawJson, clientInfo = {}) {
   const reports = [];
   const isLegacyWasmClient = isPreWasmUnsafeEvalClient(clientInfo);
   const allowLoopback = Boolean(clientInfo && clientInfo.isLocal);
+  const expectedReportType = asString(clientInfo && clientInfo.expectedReportType);
+
+  if (expectedReportType === "reports+json" && !Array.isArray(rawJson)) {
+    return reports;
+  }
+  if (
+    expectedReportType === "csp-report" &&
+    !(
+      rawJson &&
+      typeof rawJson === "object" &&
+      !Array.isArray(rawJson) &&
+      rawJson["csp-report"] &&
+      typeof rawJson["csp-report"] === "object" &&
+      !Array.isArray(rawJson["csp-report"])
+    )
+  ) {
+    return reports;
+  }
 
   // 1. W3C Reporting API (Array)
   if (Array.isArray(rawJson)) {
@@ -469,6 +498,7 @@ function normalizeReports(rawJson, clientInfo = {}) {
         const lineNumber = asString(body.lineNumber);
         const columnNumber = asString(body.columnNumber);
 
+        if (documentURL.trim() && !isFirstPartySource(documentURL, allowLoopback)) continue;
         if (isLegacyWasmEvalCsp(directive, blockedURL, isLegacyWasmClient)) continue;
         if (isExtensionOrNoise(sourceFile, "", blockedURL, "", sample, directive, allowLoopback)) continue;
         reports.push({
@@ -488,13 +518,24 @@ function normalizeReports(rawJson, clientInfo = {}) {
   }
 
   // 2. Legacy CSP Report
-  if (rawJson && typeof rawJson === "object" && rawJson["csp-report"] && typeof rawJson["csp-report"] === "object") {
+  if (
+    rawJson &&
+    typeof rawJson === "object" &&
+    !Array.isArray(rawJson) &&
+    rawJson["csp-report"] &&
+    typeof rawJson["csp-report"] === "object" &&
+    !Array.isArray(rawJson["csp-report"])
+  ) {
     const csp = rawJson["csp-report"];
     const blockedURI = asString(csp["blocked-uri"]);
     const sourceFile = asString(csp["source-file"] || csp["source_file"]);
     const directive = asString(csp["violated-directive"] || csp["effective-directive"]);
     const sample = asString(csp["script-sample"] || csp["sample"]);
     const documentURI = asString(csp["document-uri"]);
+
+    if (documentURI.trim() && !isFirstPartySource(documentURI, allowLoopback)) {
+      return reports;
+    }
 
     if (
       !isLegacyWasmEvalCsp(directive, blockedURI, isLegacyWasmClient) &&
@@ -566,6 +607,10 @@ function normalizeReports(rawJson, clientInfo = {}) {
         return reports;
       }
 
+      // Intentionally excludes isWasmFile / stackOrigins.hasWasm: originless wasm://wasm/...
+      // frames can also come from browser extensions, while first-party WASM hydration/codegen
+      // diagnostics are exempt above and TinyGo -panic=trap ("RuntimeError: unreachable") does
+      // not match PERMISSION_STORAGE_NOISE_REGEX or TRANSIENT_NETWORK_NOISE_REGEX.
       const hasFirstPartyOrigin = isFirstPartyFile || stackOrigins.hasFirstParty;
       if (!hasFirstPartyOrigin && (
         PERMISSION_STORAGE_NOISE_REGEX.test(resolvedMessage) ||
@@ -682,7 +727,8 @@ async function sendDiscordNotification(webhookUrl, report) {
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000)
     });
     if (!res.ok) {
       console.warn(`[report.js] Webhook dispatch returned HTTP ${res.status}: ${res.statusText}`);
@@ -723,10 +769,22 @@ export async function onRequestPost(context) {
     });
   }
 
-  // 4. Drop automated scraper spam if detected by Cloudflare bot management or HeadlessChrome headers
+  // 4. Drop automated scraper spam if detected by Cloudflare bot management or HeadlessChrome headers.
+  // Note: request.cf.botManagement.score is only populated on Cloudflare Enterprise plans (no-op on
+  // Free/Pro/Business); enforce edge rate limiting via a Cloudflare Dashboard WAF Rate Limiting rule on /api/report.
   const botScore = request.cf?.botManagement?.score;
   if ((typeof botScore === "number" && botScore < 30) || isHeadlessClient(request)) {
     return new Response(null, { status: 204, headers: responseHeaders });
+  }
+
+  // 4.5. Drop cross-origin custom telemetry from foreign browser origins (blocks distributed
+  // third-party sendBeacon floods that bypass per-IP WAF rate limits; absent Origin passes through).
+  const expectedReportType = getBrowserReportType(request);
+  if (!expectedReportType) {
+    const originHeader = asString(request.headers.get("origin")).trim();
+    if (originHeader && (originHeader.toLowerCase() === "null" || !isAllowedTelemetryOrigin(originHeader, isLocal))) {
+      return new Response(null, { status: 204, headers: responseHeaders });
+    }
   }
 
   // 5. Bounded stream read (guards against missing/spoofed Content-Length or chunked abuse)
@@ -758,6 +816,7 @@ export async function onRequestPost(context) {
 
   const clientInfo = extractClientInfo(request);
   clientInfo.isLocal = isLocal;
+  clientInfo.expectedReportType = expectedReportType;
   const reports = normalizeReports(parsed, clientInfo);
   const webhookUrl = context.env?.DISCORD_WEBHOOK_URL || context.env?.ALERT_WEBHOOK_URL;
 

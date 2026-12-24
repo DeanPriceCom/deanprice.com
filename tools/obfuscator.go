@@ -73,37 +73,94 @@ func encode(text string, nonce string, seed uint64, withType bool) string {
 	return prefix + "{" + strings.Join(strVals, ", ") + "}"
 }
 
-func processEmail(e string, seed uint64) string {
-	e = strings.TrimSpace(e)
-	if e == "" {
-		return encode("", "email", seed, true)
+func stripSchemePrefix(raw, scheme string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= len(scheme) && strings.EqualFold(s[:len(scheme)], scheme) {
+		s = strings.TrimSpace(s[len(scheme):])
 	}
-	if !strings.HasPrefix(e, "mailto:") {
-		e = "mailto:" + e
-	}
-	return encode(e, "email", seed, true)
+	return s
 }
 
-func processPhone(phone string, region string, seed uint64) string {
-	phone = strings.TrimSpace(phone)
-	if phone == "" {
-		return encode("", "phone_"+region, seed, false)
+func isValidDomainLabel(label string) bool {
+	if len(label) == 0 || label[0] == '-' || label[len(label)-1] == '-' {
+		return false
 	}
-	if !strings.HasPrefix(phone, "tel:") {
-		if !strings.HasPrefix(phone, "+") {
-			phone = "+" + phone
+	for i := 0; i < len(label); i++ {
+		ch := label[i]
+		isAlnum := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+		if !isAlnum && ch != '-' {
+			return false
 		}
-		phone = "tel:" + phone
 	}
-	return encode(phone, "phone_"+region, seed, false)
+	return true
 }
 
-func processWA(wa string, region string, seed uint64) string {
-	cleanNum := defaults.CleanDigits(wa)
-	if cleanNum == "" {
-		return encode("", "wa_"+region, seed, false)
+func normalizeEmailURI(raw string) (string, error) {
+	addr := stripSchemePrefix(raw, "mailto:")
+	if addr == "" {
+		return "", fmt.Errorf("email contact must not be empty")
 	}
-	return encode("https://wa.me/"+cleanNum, "wa_"+region, seed, false)
+	for i := 0; i < len(addr); i++ {
+		ch := addr[i]
+		if ch <= 0x20 || ch >= 0x7f {
+			return "", fmt.Errorf("email contact contains whitespace, control, or non-ASCII characters")
+		}
+		switch ch {
+		case ':', '<', '>', '?', '#', '/', '\\', '"', '\'':
+			return "", fmt.Errorf("email contact contains disallowed URI character %q", ch)
+		}
+	}
+	if strings.Count(addr, "@") != 1 {
+		return "", fmt.Errorf("email contact must contain a single '@' separator")
+	}
+	at := strings.IndexByte(addr, '@')
+	local, domain := addr[:at], addr[at+1:]
+	if local == "" || domain == "" {
+		return "", fmt.Errorf("email contact must have non-empty local and domain parts")
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return "", fmt.Errorf("email contact domain must include a TLD")
+	}
+	for _, label := range labels {
+		if !isValidDomainLabel(label) {
+			return "", fmt.Errorf("email contact domain contains invalid label %q", label)
+		}
+	}
+	if len(labels[len(labels)-1]) < 2 {
+		return "", fmt.Errorf("email contact TLD must be at least 2 characters")
+	}
+	return "mailto:" + addr, nil
+}
+
+func normalizePhoneURI(raw string) (string, string, error) {
+	rest := stripSchemePrefix(raw, "tel:")
+	if rest == "" {
+		return "", "", fmt.Errorf("phone contact must not be empty")
+	}
+	if strings.HasPrefix(rest, "+") {
+		rest = rest[1:]
+	}
+	for i := 0; i < len(rest); i++ {
+		ch := rest[i]
+		if ch >= '0' && ch <= '9' {
+			continue
+		}
+		switch ch {
+		case ' ', '-', '(', ')', '.':
+			continue
+		default:
+			return "", "", fmt.Errorf("phone contact contains disallowed character %q", ch)
+		}
+	}
+	digits := defaults.CleanDigits(rest)
+	if len(digits) < 7 || len(digits) > 15 {
+		return "", "", fmt.Errorf("phone contact must contain 7-15 E.164 digits (got %d)", len(digits))
+	}
+	if digits[0] == '0' {
+		return "", "", fmt.Errorf("phone contact must include an international E.164 country code (cannot start with '0')")
+	}
+	return "tel:+" + digits, digits, nil
 }
 
 func renderDataSource(cfg Config, getenv func(string) string) ([]byte, error) {
@@ -148,6 +205,23 @@ func renderDataSource(cfg Config, getenv func(string) string) ([]byte, error) {
 		}
 	}
 
+	emailURI, err := normalizeEmailURI(cfg.Email)
+	if err != nil {
+		return nil, fmt.Errorf("invalid email contact: %w", err)
+	}
+	phoneGBURI, waGBDigits, err := normalizePhoneURI(cfg.PhoneGB)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GB phone contact: %w", err)
+	}
+	phoneIEURI, waIEDigits, err := normalizePhoneURI(cfg.PhoneIE)
+	if err != nil {
+		return nil, fmt.Errorf("invalid IE phone contact: %w", err)
+	}
+	phoneTRURI, waTRDigits, err := normalizePhoneURI(cfg.PhoneTR)
+	if err != nil {
+		return nil, fmt.Errorf("invalid TR phone contact: %w", err)
+	}
+
 	buildHeader := ""
 	if seed != defaultMasterSeed || hasNonDefaultContacts(cfg) {
 		buildHeader = "//go:build !dev\n\n"
@@ -176,9 +250,9 @@ func init() {
 `,
 		buildHeader,
 		seed,
-		processEmail(cfg.Email, seed),
-		processPhone(cfg.PhoneGB, "GB", seed), processPhone(cfg.PhoneIE, "IE", seed), processPhone(cfg.PhoneTR, "TR", seed),
-		processWA(cfg.PhoneGB, "GB", seed), processWA(cfg.PhoneIE, "IE", seed), processWA(cfg.PhoneTR, "TR", seed),
+		encode(emailURI, "email", seed, true),
+		encode(phoneGBURI, "phone_GB", seed, false), encode(phoneIEURI, "phone_IE", seed, false), encode(phoneTRURI, "phone_TR", seed, false),
+		encode("https://wa.me/"+waGBDigits, "wa_GB", seed, false), encode("https://wa.me/"+waIEDigits, "wa_IE", seed, false), encode("https://wa.me/"+waTRDigits, "wa_TR", seed, false),
 	)
 
 	formatted, err := format.Source([]byte(out))

@@ -29,14 +29,19 @@ func getCleanEnv(key, fallback string) string {
 
 func getEmailEnv(key, fallback string) string {
 	v := getCleanEnv(key, fallback)
-	return strings.TrimPrefix(v, "mailto:")
+	if len(v) >= len("mailto:") && strings.EqualFold(v[:len("mailto:")], "mailto:") {
+		v = strings.TrimSpace(v[len("mailto:"):])
+	}
+	return v
 }
 
 func getPhoneEnv(key, fallback string) string {
 	v := getCleanEnv(key, fallback)
-	v = strings.TrimPrefix(v, "tel:")
-	if v != "" && !strings.HasPrefix(v, "+") {
-		v = "+" + v
+	if len(v) >= len("tel:") && strings.EqualFold(v[:len("tel:")], "tel:") {
+		v = strings.TrimSpace(v[len("tel:"):])
+	}
+	if digits := defaults.CleanDigits(v); digits != "" {
+		return "+" + digits
 	}
 	return v
 }

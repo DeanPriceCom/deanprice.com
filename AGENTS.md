@@ -1,13 +1,15 @@
 # AGENTS.md — Guidelines for AI Coding Agents (Jules, etc.)
 
-Welcome to **deanprice.com**! This repository is a deliberately over-engineered personal identity card and systems sandbox engineered for extreme constraint optimization, scraper mitigation, sub-2ms render times, and micro-WebAssembly execution.
+Welcome to **deanprice.com**! This repository is a deliberately over-engineered personal identity card and systems sandbox engineered for extreme constraint optimization, scraper mitigation, sub-2ms WASM hydration, and micro-WebAssembly execution.
 
 ---
 
 ## 🏛️ Project Architecture & Tech Stack
 
 * **Language / Compiler:** Go 1.24 (`go.mod`), compiled to WebAssembly via **TinyGo 0.41.1** (sub-50 KB micro-WASM binary) and optimized with Binaryen's `wasm-opt -Oz`.
-* **Hosting Platform:** **Cloudflare Pages** with Edge Middleware (`functions/_middleware.js`) using streaming `HTMLRewriter` for geo-routing.
+* **Hosting Platform:** **Cloudflare Pages** with Edge Middleware (`functions/_middleware.js`) using streaming `HTMLRewriter` for geo-routing, plus a telemetry beacon endpoint (`functions/api/report.js`). Note that `/easter-egg` is routed externally on Cloudflare (not served from this repository).
+* **Standalone Cloudflare Workers:** Companion Workers live under `workers/mta-sts/` (RFC 8461 MTA-STS policy host) and `workers/voicemail/` (Twilio voicemail webhook-to-email pipeline), each with its own Wrangler config and `node:test` suite.
+* **Deploy & Dev-Server Manifest:** `internal/sitefiles` is the shared allowlist governing both `dist/` packaging (`tools/dist.go`), local static serving (`tools/server/main.go`), and Service Worker cache integrity checks (`main_test.go`). Register any new public static asset there.
 * **Frontend:** Vanilla HTML5, CSS3, Service Worker (`sw.js`), and WebAssembly (`main.wasm`). Zero heavy JavaScript frameworks or npm dependencies.
 * **Dependencies:** Standard Go library only. No third-party modules in `go.mod`.
 
@@ -36,9 +38,12 @@ go generate ./...
 
 ### 3. Running Unit Tests
 ```bash
-# Run all unit tests with cache bypassed (production-strict default + local dev tag)
+# Run all Go unit tests with cache bypassed (production-strict default + local dev tag)
 go test -v -count=1 ./...
 go test -v -count=1 -tags dev ./...
+
+# Run Edge Function & standalone Cloudflare Worker tests (Node.js built-in test runner)
+node --test scripts/edge.test.mjs workers/voicemail/test/index.test.js workers/mta-sts/test/index.test.js
 ```
 
 ### 4. Compiling the WebAssembly Binary (TinyGo)

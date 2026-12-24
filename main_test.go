@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"testing"
 
 	"deanprice.com/internal/contact"
+	"deanprice.com/internal/sitefiles"
 )
 
 func TestEmbeddedAssetsIntegrity(t *testing.T) {
@@ -268,12 +268,6 @@ func TestServiceWorkerCacheIntegrity(t *testing.T) {
 		t.Errorf("sw.js must guard canonical '/' cache overwrite with !url.search to prevent query-param cache pollution")
 	}
 
-	distBytes, err := os.ReadFile("tools/dist.go")
-	if err != nil {
-		t.Fatalf("Failed to read tools/dist.go: %v", err)
-	}
-	distStr := string(distBytes)
-
 	// Extract ASSETS_TO_CACHE array
 	re := regexp.MustCompile(`ASSETS_TO_CACHE\s*=\s*\[([\s\S]*?)\]`)
 	match := re.FindStringSubmatch(swStr)
@@ -306,12 +300,9 @@ func TestServiceWorkerCacheIntegrity(t *testing.T) {
 			localPath = strings.TrimPrefix(urlPath, "/")
 		}
 
-		// 3. Verify asset is covered by tools/dist.go bundle rules (exact filename or glob pattern)
-		exactMatch := strings.Contains(distStr, fmt.Sprintf("%q", localPath))
-		ext := filepath.Ext(localPath)
-		globMatch := ext != "" && strings.Contains(distStr, fmt.Sprintf(`"*%s"`, ext))
-		if !exactMatch && !globMatch {
-			t.Errorf("Asset %q in sw.js ASSETS_TO_CACHE is not covered by tools/dist.go deployment allowlist", localPath)
+		// 3. Verify asset is covered by shared internal/sitefiles deployment allowlist
+		if !sitefiles.IsDistBundled(localPath) {
+			t.Errorf("Asset %q in sw.js ASSETS_TO_CACHE is not covered by internal/sitefiles deployment allowlist", localPath)
 		}
 
 		// 4. Check file existence (CI-aware: main.wasm and wasm_exec.js are build artifacts provisioned by TinyGo/build.sh)

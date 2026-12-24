@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"deanprice.com/internal/sitefiles"
 )
 
 const lastmodPlaceholder = "LASTMOD_PLACEHOLDER"
@@ -217,21 +219,8 @@ func assembleDist() error {
 		return fmt.Errorf("wasm_exec.js not found in workspace root")
 	}
 
-	exactFiles := []string{
-		"index.html",
-		"404.html",
-		"wasm-contact-cipher.html",
-		"papers/wasm-keystream-obfuscation/index.html",
-		"papers/wasm-keystream-obfuscation/client-side-webassembly-keystream-obfuscation.pdf",
-		"main.wasm",
-		"wasm_exec.js",
-		"manifest.json",
-		"robots.txt",
-		"_headers",
-		"_redirects",
-		"_routes.json",
-	}
-	for _, f := range exactFiles {
+	copyFiles := sitefiles.DistCopyFiles()
+	for _, f := range copyFiles {
 		if _, err := os.Stat(f); os.IsNotExist(err) {
 			return fmt.Errorf("required deployable file %s not found", f)
 		}
@@ -265,44 +254,22 @@ func assembleDist() error {
 		return fmt.Errorf("failed to create dist: %w", err)
 	}
 
-	// 3. Copy whitelisted explicit root files
+	// 3. Copy allowlisted deployable files from shared manifest
 	copiedCount := 0
-	for _, f := range exactFiles {
+	for _, f := range copyFiles {
 		if err := copyFile(f, filepath.Join("dist", f)); err != nil {
 			return err
 		}
 		copiedCount++
 	}
 
-	// 4. Copy whitelisted glob patterns
-	patterns := []string{
-		"llms*.txt",
-		"*.png",
-		"*.svg",
-		"*.ico",
-	}
-
-	for _, pattern := range patterns {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			return fmt.Errorf("glob pattern %s failed: %w", pattern, err)
-		}
-		for _, match := range matches {
-			dest := filepath.Join("dist", filepath.Base(match))
-			if err := copyFile(match, dest); err != nil {
-				return err
-			}
-			copiedCount++
-		}
-	}
-
-	// 5. Write dynamically stamped sw.js
+	// 4. Write dynamically stamped sw.js
 	if err := os.WriteFile(filepath.Join("dist", "sw.js"), []byte(stampedSW), 0644); err != nil {
 		return fmt.Errorf("failed to write dist/sw.js: %w", err)
 	}
 	copiedCount++
 
-	// 6. Write dynamically stamped sitemap.xml
+	// 5. Write dynamically stamped sitemap.xml
 	if err := os.WriteFile(filepath.Join("dist", "sitemap.xml"), stampedSitemap, 0644); err != nil {
 		return fmt.Errorf("failed to write dist/sitemap.xml: %w", err)
 	}

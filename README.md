@@ -52,21 +52,29 @@ A deliberately over-engineered personal identity card and systems sandbox. Engin
 * Resilient Service Worker using **Network-First navigation with background cache revalidation and offline fallback**, preventing stale online geo-routing and version skew while providing offline availability.
 * Service Worker cache invalidation keyed directly to Cloudflare deployment commit SHAs (`CF_PAGES_COMMIT_SHA`).
 
+### 6. Standalone Cloudflare Workers & Telemetry Hardening
+* **MTA-STS Policy Worker ([`workers/mta-sts/`](workers/mta-sts/README.md)):** Dedicated RFC 8461 HTTPS policy host serving `/.well-known/mta-sts.txt` with strict CRLF formatting and canonical HSTS.
+* **Twilio Voicemail Worker ([`workers/voicemail/`](workers/voicemail/README.md)):** HMAC-SHA1-verified Twilio voicemail ingestion pipeline with SSRF-hardened recording fetches and email dispatch.
+* **Telemetry Rate Limiting (`POST /api/report`):** `functions/api/report.js` pairs browser `Origin` validation (on custom telemetry) and first-party `document-uri` filtering (on CSP/Reporting API payloads) with isolate-level deduplication. Because `request.cf.botManagement.score` is only populated on Cloudflare Enterprise plans, configure a **Cloudflare Dashboard WAF Rate Limiting rule** targeting `POST /api/report` (included on the Cloudflare Free plan) to defend against direct CLI/script floods.
+
 ---
 
 ## 🧪 Local Testing & Verification
 
-Run the full test suite across all production domains, dev environments, and regional locales:
+Run the full test suite across all production domains, dev environments, edge functions, and standalone workers:
 
 ```bash
 # 1. Regenerate ciphertexts and synchronize CSP headers
 go generate .
 
-# 2. Run unit tests with cache bypassed (production-strict + local dev tags)
+# 2. Run Go unit tests with cache bypassed (production-strict + local dev tags)
 go test -v -count=1 ./...
 go test -v -count=1 -tags dev ./...
 
-# 3. Compile WASM for local browser preview on localhost (dummy secrets only)
+# 3. Run Edge Function & Cloudflare Worker unit tests
+node --test scripts/edge.test.mjs workers/voicemail/test/index.test.js workers/mta-sts/test/index.test.js
+
+# 4. Compile WASM for local browser preview on localhost (dummy secrets only)
 bash scripts/build.sh --dev
 ```
 

@@ -184,6 +184,15 @@ func TestNewDevHandler_NotFound(t *testing.T) {
 		"http://localhost:8080/go.mod",
 		"http://localhost:8080/internal/contact/data.go",
 		"http://localhost:8080/.env",
+		"http://localhost:8080/workers/voicemail/.dev.vars.example",
+		"http://localhost:8080/workers/voicemail/src/index.js",
+		"http://localhost:8080/functions/_middleware.js",
+		"http://localhost:8080/functions/api/report.js",
+		"http://localhost:8080/_headers",
+		"http://localhost:8080/_routes.json",
+		"http://localhost:8080/scripts/build.sh",
+		"http://localhost:8080/tools/dist.go",
+		"http://localhost:8080/INDEX.HTML",
 	}
 	for _, p := range blockedPaths {
 		bReq := httptest.NewRequest("GET", p, nil)
@@ -193,6 +202,57 @@ func TestNewDevHandler_NotFound(t *testing.T) {
 			t.Errorf("expected status 404 for blocked path %s, got %d", p, bW.Code)
 		}
 	}
+
+	allowedStaticPaths := []string{
+		"http://localhost:8080/llms.txt",
+		"http://localhost:8080/manifest.json",
+		"http://localhost:8080/favicon.ico",
+		"http://localhost:8080/sw.js",
+	}
+	for _, p := range allowedStaticPaths {
+		aReq := httptest.NewRequest("GET", p, nil)
+		aW := httptest.NewRecorder()
+		handler.ServeHTTP(aW, aReq)
+		if aW.Code != 200 {
+			t.Errorf("expected status 200 for allowed static path %s, got %d", p, aW.Code)
+		}
+	}
+
+	t.Run("blocks_existing_worker_dev_vars_on_disk", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		devVarsDir := filepath.Join(tmpDir, "workers", "voicemail")
+		if err := os.MkdirAll(devVarsDir, 0755); err != nil {
+			t.Fatalf("failed to create workers/voicemail dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(devVarsDir, ".dev.vars"), []byte("TWILIO_AUTH_TOKEN=secret\n"), 0644); err != nil {
+			t.Fatalf("failed to write .dev.vars: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpDir, "404.html"), []byte("<!DOCTYPE html><html><body>404</body></html>"), 0644); err != nil {
+			t.Fatalf("failed to write 404.html: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpDir, "llms.txt"), []byte("# Dean Price\n"), 0644); err != nil {
+			t.Fatalf("failed to write llms.txt: %v", err)
+		}
+
+		tmpHandler := newDevHandler(tmpDir)
+
+		secretReq := httptest.NewRequest("GET", "http://localhost:8080/workers/voicemail/.dev.vars", nil)
+		secretW := httptest.NewRecorder()
+		tmpHandler.ServeHTTP(secretW, secretReq)
+		if secretW.Code != http.StatusNotFound {
+			t.Errorf("expected 404 for existing workers/voicemail/.dev.vars, got %d", secretW.Code)
+		}
+		if strings.Contains(secretW.Body.String(), "TWILIO_AUTH_TOKEN") {
+			t.Errorf("response leaked .dev.vars contents")
+		}
+
+		okReq := httptest.NewRequest("GET", "http://localhost:8080/llms.txt", nil)
+		okW := httptest.NewRecorder()
+		tmpHandler.ServeHTTP(okW, okReq)
+		if okW.Code != http.StatusOK || !strings.Contains(okW.Body.String(), "# Dean Price") {
+			t.Errorf("expected 200 and llms.txt body from temp handler, got %d", okW.Code)
+		}
+	})
 }
 
 func TestHandleRootHTML_AliasHosts(t *testing.T) {

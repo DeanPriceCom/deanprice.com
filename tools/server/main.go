@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"deanprice.com/internal/sitefiles"
 )
 
 var countryRegex = regexp.MustCompile(`^(?:[A-Za-z]{2}|[Tt]1)$`)
@@ -167,17 +169,6 @@ func extractCountry(r *http.Request) string {
 	return ""
 }
 
-func isBlockedDevPath(p string) bool {
-	clean := strings.TrimPrefix(path.Clean(p), "/")
-	parts := strings.Split(clean, "/")
-	firstSeg := strings.ToLower(parts[0])
-	if strings.HasPrefix(firstSeg, ".") || firstSeg == "internal" || firstSeg == "tools" || firstSeg == "scripts" {
-		return true
-	}
-	ext := strings.ToLower(filepath.Ext(clean))
-	return ext == ".go" || ext == ".mod" || ext == ".sum" || ext == ".env" || ext == ".sh"
-}
-
 func resolveBaseDir(useDist bool) string {
 	if useDist {
 		if _, err := os.Stat("dist"); err == nil {
@@ -235,7 +226,7 @@ func newDevHandler(customBaseDir ...string) http.Handler {
 	fileServer := http.FileServer(http.Dir(baseDir))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cleanPath := path.Clean(r.URL.Path)
+		cleanPath := path.Clean("/" + r.URL.Path)
 		if cleanPath == "/robots.txt" && isAliasHost(r.Host) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
@@ -304,7 +295,7 @@ func newDevHandler(customBaseDir ...string) http.Handler {
 			return
 		}
 
-		if isBlockedDevPath(cleanPath) {
+		if !sitefiles.IsAllowedDevPath(r.URL.Path) {
 			notFoundBytes, err404 := readServerFile(baseDir, "404.html")
 			if err404 == nil {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
